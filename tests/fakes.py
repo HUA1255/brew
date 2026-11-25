@@ -33,10 +33,14 @@ class FakeModel:
         self.type_reply = '{"type": "会议"}'
         self.summary_reply = "## 结论\n\n录音分页开始做了。"
         self.vision_reply = '{"text": "", "description": "fake image"}'
+        # When non-empty, vision calls consume these replies in order, then
+        # fall back to ``vision_reply`` once the list is exhausted.
+        self.vision_replies: list[str] = []
         self.mode = "ok"
         self.probe_mode = "ok"
         self.classify_mode: str | None = None
         self.summary_mode: str | None = None
+        self.vision_mode: str | None = None
         # Tests may clear this gate to hold a request inside the worker.
         self.gate = threading.Event()
         self.gate.set()
@@ -83,6 +87,8 @@ class FakeModel:
             return self.classify_mode
         if category == "summary" and self.summary_mode:
             return self.summary_mode
+        if category == "vision" and self.vision_mode:
+            return self.vision_mode
         return self.mode
 
     @staticmethod
@@ -124,7 +130,10 @@ class FakeModel:
         elif category == "classify":
             content = self.type_reply
         elif category == "vision":
-            content = self.vision_reply
+            if self.vision_replies:
+                content = self.vision_replies.pop(0)
+            else:
+                content = self.vision_reply
         else:
             content = self.summary_reply
         return httpx.Response(
@@ -164,6 +173,20 @@ class FakeModel:
             for call in self.requests
             if self._category(call["json"]) == "summary"
         ]
+
+    @property
+    def vision_requests(self) -> list[dict]:
+        return [
+            call for call in self.requests if self._category(call["json"]) == "vision"
+        ]
+
+    @property
+    def vision_prompts(self) -> list[str]:
+        prompts = []
+        for call in self.vision_requests:
+            content = self._last(call["json"])
+            prompts.append(content[0].get("text") if content else None)
+        return prompts
 
     @property
     def probe_requests(self) -> list[dict]:

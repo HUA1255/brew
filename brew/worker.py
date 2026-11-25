@@ -6,6 +6,7 @@ import asyncio
 import logging
 import queue
 import threading
+from pathlib import Path
 
 from brew.collect import collect_note
 from brew.config import Settings
@@ -23,6 +24,13 @@ from brew.summary import (
     classify_text,
     parse_type,
 )
+from brew.vision import (
+    READ_PROMPT,
+    READ_SYSTEM,
+    build_material,
+    image_data_url,
+    parse_vision_reply,
+)
 
 logger = logging.getLogger("brew.worker")
 
@@ -30,6 +38,7 @@ CLASSIFY_STAGE = "classify"
 SUMMARIZE_STAGE = "summarize"
 COLLECT_STAGE = "resolve"
 DOWNLOAD_STAGE = "download"
+READ_STAGE = "read"
 
 # A worker stuck in a model call must not stall shutdown forever. After this
 # grace period the store is closed, and its write guards keep the abandoned
@@ -136,6 +145,8 @@ class Worker:
             self._process_summary(job)
         elif job.kind == "collect":
             self._process_collect(job)
+        elif job.kind == "read_images":
+            self._process_read_images(job)
         else:
             self._store.fail(
                 job_id, f"不支持的任务类型：{job.kind}", "UNSUPPORTED_KIND"
@@ -257,3 +268,88 @@ class Worker:
             is_active=lambda: self._job_is_running(job.id),
             on_parsed=lambda: self._store.advance(job.id, DOWNLOAD_STAGE, 0.5),
         )
+
+    def _process_read_images(self, job) -> None:
+        job_id = job.id
+        if not self._store.mark_running(job_id, READ_STAGE, 0.2):
+            return
+
+        with self._lock:
+            self._current_job_id = job_id
+        try:
+            result = asyncio.run(self._run_read_images(job))
+        except (LLMError, ApiError) as exc:
+            logger.warning(
+                "job %s failed: %s %s", job_id, exc.error_code, exc.detail
+            )
+            self._store.fail(job_id, exc.detail, exc.error_code)
+        except Exception as exc:
+            logger.exception("job %s crashed", job_id)
+            self._store.fail(job_id, f"任务执行失败：{exc}", "TASK_FAILED")
+        else:
+            self._store.complete(job_id, result)
+        finally:
+            with self._lock:
+                self._current_job_id = None
+
+    async def _run_read_images(self, job) -> dict:
+        if self._file_store is None:
+            raise RuntimeError("读图任务缺少文件存储")
+        request = job.request
+        source_job_id = request["source_job_id"]
+        file_ids = request["file_ids"]
+        if not file_ids:
+            raise ApiError(422, "没有可读的图片", "INVALID_REQUEST", "validation")
+        images: list[dict] = []
+        async with LLMClient(
+            self._settings.opencode_base,
+            self._settings.opencode_api_key,
+            self._settings.vision_model,
+            transport=self._llm_transport,
+            timeout=self._settings.http_timeout,
+            session_id=self._session_id,
+        ) as client:
+            for position, file_id in enumerate(file_ids, start=1):
+                if not self._job_is_running(job.id):
+                    # Cancelled mid-run: do not publish a partial result.
+                    break
+                record = self._file_store.get(source_job_id, file_id)
+                if record is None or not record.stored_path:
+                    raise ApiError(404, "文件不存在", "FILE_NOT_FOUND", "file")
+                try:
+                    payload = Path(record.stored_path).read_bytes()
+                except OSError as exc:
+                    raise ApiError(
+                        404, "文件不存在", "FILE_NOT_FOUND", "file"
+                    ) from exc
+
+                reply = await client.complete_vision(
+                    READ_PROMPT,
+                    image_data_url(record, payload),
+                    system=READ_SYSTEM,
+                    temperature=0.0,
+                )
+                parsed = parse_vision_reply(reply)
+                if parsed is None:
+                    raise LLMError(
+                        "MODEL_BAD_RESPONSE",
+                        "读图模型返回的 JSON 看不懂（缺少 text/description）",
+                    )
+                text, description = parsed
+                images.append(
+                    {
+                        "file_id": record.id,
+                        "filename": record.filename,
+                        "text": text,
+                        "description": description,
+                    }
+                )
+                self._store.advance(
+                    job.id, READ_STAGE, 0.2 + 0.8 * position / len(file_ids)
+                )
+
+        return {
+            "source_job_id": source_job_id,
+            "images": images,
+            "material": build_material(images),
+        }

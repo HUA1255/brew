@@ -77,8 +77,8 @@ MATERIAL_LABELS = {
 }
 
 
-def parse_type(text: str) -> str | None:
-    """Extract a known type from the classify reply, tolerating fences/prose."""
+def extract_json_object(text: str) -> dict | None:
+    """Extract the first JSON object from a reply, tolerating fences/prose."""
     cleaned = text.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.strip("`")
@@ -94,13 +94,22 @@ def parse_type(text: str) -> str | None:
             data = json.loads(candidate)
         except ValueError:
             continue
-        value = data.get("type") if isinstance(data, dict) else None
-        return (
-            value.strip()
-            if isinstance(value, str) and value.strip() in CLASSIFY_TYPES
-            else None
-        )
+        if isinstance(data, dict):
+            return data
     return None
+
+
+def parse_type(text: str) -> str | None:
+    """Extract a known type from the classify reply, tolerating fences/prose."""
+    data = extract_json_object(text)
+    if data is None:
+        return None
+    value = data.get("type")
+    return (
+        value.strip()
+        if isinstance(value, str) and value.strip() in CLASSIFY_TYPES
+        else None
+    )
 
 
 def classify_text(materials: list[dict]) -> str:

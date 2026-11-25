@@ -1,0 +1,235 @@
+"""Deployment seam: ``deploy/install.ps1 -DryRun`` must be safe an offline.
+
+The Windows installer is the public interface for ticket #7. These tests run
+the real script through Windows PowerShell (``powershell.exe``) and assert the
+observable contract: exit code, printed plan, and that a dry run touches
+nothing on disk. They never require admin rights, network access or a service.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+INSTALL_SCRIPT = REPO_ROOT / "deploy" / "install.ps1"
+SERVICE_TEMPLATE = REPO_ROOT / "deploy" / "BrewService.xml.template"
+
+requires_windows = pytest.mark.skipif(
+    sys.platform != "win32",
+    reason="deploy/install.ps1 is exercised with Windows PowerShell",
+)
+
+POWERSHELL = shutil.which("powershell.exe") or shutil.which("powershell")
+
+SETTINGS_KEYS = (
+    "BREW_ROOT",
+    "BREW_DATA_DIR",
+    "BREW_SECRETS_DIR",
+    "BREW_LOG_DIR",
+    "BREW_API_TOKEN",
+    "BREW_OPENCODE_BASE",
+    "BREW_OPENCODE_API_KEY",
+    "BREW_SUMMARY_MODEL",
+    "BREW_VISION_MODEL",
+    "BREW_HOST",
+    "BREW_PORT",
+    "BREW_GIT_COMMIT",
+)
+
+
+def _require_powershell() -> str:
+    if not POWERSHELL:
+        pytest.skip("Windows PowerShell is not available")
+    return POWERSHELL
+
+
+def _clean_environment(base: dict[str, str] | None = None) -> dict[str, str]:
+    """Drop BREW_* variables so the dry-run plan is deterministic."""
+    source = dict(os.environ if base is None else base)
+    for key in list(source):
+        if key.startswith("BREW_"):
+            del source[key]
+    return source
+
+
+def _run_dry_run(*arguments: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    powershell = _require_powershell()
+    command = [
+        powershell,
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        str(INSTALL_SCRIPT),
+        "-DryRun",
+        *arguments,
+    ]
+    return subprocess.run(
+        command,
+        cwd=str(REPO_ROOT),
+        env=_clean_environment(env),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=120,
+    )
+
+
+def _combined_output(result: subprocess.CompletedProcess) -> str:
+    return result.stdout + result.stderr
+
+
+@requires_windows
+def test_dry_run_prints_plan_and_creates_nothing(tmp_path: Path) -> None:
+    root = tmp_path / "BrewRoot"
+
+    result = _run_dry_run("-Root", str(root))
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "DRY RUN" in output
+    assert "Service:   Brew" in output
+    assert "Port:      17496" in output
+    assert "Bind:      0.0.0.0" in output
+    assert str(root) in output
+    assert str(root / "app") in output
+    assert str(root / "venv") in output
+    assert str(root / "data") in output
+    assert str(root / "secrets") in output
+    assert str(root / "logs") in output
+    assert "http://127.0.0.1:17496/v1/health" in output
+    for key in SETTINGS_KEYS:
+        assert key in output, f"dry run did not mention {key}"
+    assert "nothing was changed" in output
+    assert not root.exists()
+
+
+@requires_windows
+def test_dry_run_honors_overrides(tmp_path: Path) -> None:
+    root = tmp_path / "BrewDev"
+    settings_file = tmp_path / "prepared" / "settings.env"
+
+    result = _run_dry_run(
+        "-Root",
+        str(root),
+        "-Port",
+        "18000",
+        "-BindAddress",
+        "127.0.0.1",
+        "-ServiceName",
+        "BrewDev",
+        "-Tag",
+        "v0.1.0",
+        "-SettingsPath",
+        str(settings_file),
+        "-HealthTimeoutSeconds",
+        "7",
+    )
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "Service:   BrewDev" in output
+    assert "Port:      18000" in output
+    assert "Bind:      127.0.0.1" in output
+    assert "Tag:       v0.1.0" in output
+    assert str(settings_file) in output
+    assert "http://127.0.0.1:18000/v1/health" in output
+    assert "7s" in output
+    assert not root.exists()
+    assert not settings_file.exists()
+
+
+@requires_windows
+def test_dry_run_never_prints_existing_secrets(tmp_path: Path) -> None:
+    root = tmp_path / "BrewRoot"
+    settings_file = tmp_path / "existing-settings.env"
+    token_value = "dry-run-token-do-not-print"
+    api_key_value = "dry-run-key-do-not-print"
+    settings_file.write_text(
+        "BREW_API_TOKEN=" + token_value + "\n"
+        "BREW_OPENCODE_API_KEY=" + api_key_value + "\n",
+        encoding="utf-8",
+    )
+
+    result = _run_dry_run(
+        "-Root", str(root), "-SettingsPath", str(settings_file)
+    )
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert token_value not in output
+    assert api_key_value not in output
+    assert "BREW_API_TOKEN (preserved" in output
+    assert "BREW_OPENCODE_API_KEY (preserved" in output
+    assert not root.exists()
+    assert settings_file.read_text(encoding="utf-8").startswith("BREW_API_TOKEN=")
+
+
+@requires_windows
+def test_dry_run_warns_but_passes_without_uv_and_git(tmp_path: Path) -> None:
+    root = tmp_path / "BrewRoot"
+    empty_path = tmp_path / "empty-path"
+    empty_path.mkdir()
+    env = dict(os.environ)
+    env["PATH"] = str(empty_path)
+    env.pop("UV_PROJECT_ENVIRONMENT", None)
+
+    result = _run_dry_run("-Root", str(root), env=env)
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "uv was not found" in output
+    assert "git was not found" in output
+    assert not root.exists()
+
+
+def test_service_template_is_valid_xml_with_expected_placeholders() -> None:
+    assert SERVICE_TEMPLATE.is_file()
+    text = SERVICE_TEMPLATE.read_text(encoding="utf-8")
+    # Well-formed XML even before placeholders are substituted.
+    import xml.etree.ElementTree as ElementTree
+
+    ElementTree.fromstring(text)
+    for placeholder in (
+        "{{SERVICE_ID}}",
+        "{{SERVICE_NAME}}",
+        "{{SERVICE_DESCRIPTION}}",
+        "{{PYTHON_EXE}}",
+        "{{SERVER_ARGUMENTS}}",
+        "{{WORKING_DIRECTORY}}",
+        "{{LOG_DIRECTORY}}",
+        "{{SERVICE_ENV}}",
+    ):
+        assert placeholder in text, f"template is missing {placeholder}"
+    assert "roll-by-size" in text
+    assert 'action="restart"' in text
+
+
+@requires_windows
+def test_install_script_parses_in_windows_powershell() -> None:
+    powershell = _require_powershell()
+    quoted = str(INSTALL_SCRIPT).replace("'", "''")
+    command = (
+        "$ErrorActionPreference = 'Stop'; "
+        "$null = [scriptblock]::Create((Get-Content -Raw -LiteralPath '"
+        + quoted
+        + "')); Write-Output 'parsed'"
+    )
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-NonInteractive", "-Command", command],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "parsed" in result.stdout

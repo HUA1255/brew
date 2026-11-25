@@ -2,7 +2,7 @@
 
 家里的内容节点：解析链接、采集图文、读图与摘要（见 beebox ADR-0014）。Brew 在局域网里跑 HTTP 服务，替 home 做抓取、读图和模型调用，只返回结构化 JSON。
 
-当前版本（v1，ticket #4）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，以及 `kind="summary"` 任务（自动判断类型、按类型的提示词、兜底、模型错误码）。
+当前版本（v1）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`、`kind="summary"` 任务（自动判断类型、按类型的提示词、兜底、模型错误码），以及同步的 `POST /v1/resolve`（解析小红书图文/视频链接）。
 
 ## 环境要求
 
@@ -36,7 +36,7 @@ curl.exe -H "Authorization: Bearer $env:BREW_API_TOKEN" http://127.0.0.1:17496/v
 uv run pytest -q
 ```
 
-测试全部离线（`httpx.MockTransport` 假模型），不需要网络和真实 key。改动 HTTP 接口后重新生成契约快照：
+测试全部离线（`httpx.MockTransport` 假模型、本地小红书样例页面和假 fetcher），不需要网络和真实 key。改动 HTTP 接口后重新生成契约快照：
 
 ```powershell
 uv run python scripts/export_openapi.py
@@ -57,7 +57,7 @@ uv run python scripts/export_openapi.py
 | `BREW_VISION_MODEL` | `qwen-vl-max` | 读图模型（网关需支持视觉） |
 | `BREW_HTTP_TIMEOUT` | `120` | 模型调用超时（秒） |
 | `BREW_RETENTION_DAYS` | `30` | 文件保留天数（后续 ticket 使用） |
-| `BREW_XHS_MIN_INTERVAL` | `6.0` | 小红书页面请求最小间隔（秒，后续使用） |
+| `BREW_XHS_MIN_INTERVAL` | `6.0` | 小红书页面请求之间的最小间隔（秒） |
 | `BREW_RETENTION_INTERVAL` | `3600` | 清理任务间隔（秒，后续使用） |
 | `BREW_HOST` / `BREW_PORT` | `0.0.0.0` / `17496` | 监听地址和端口 |
 | `BREW_GIT_COMMIT` | 空 | 部署的 commit，供 health 返回 |
@@ -73,6 +73,7 @@ uv run python scripts/export_openapi.py
 - `GET /v1/jobs/{id}`：任务状态（`queued` / `running` / `succeeded` / `failed` / `cancelled`）。
 - `GET /v1/jobs/{id}/result`：成功后的结果；未成功返回 `409`。
 - `DELETE /v1/jobs/{id}`：删除已结束的任务，返回 `204`；活动任务返回 `409`。
+- `POST /v1/resolve`：同步解析一个小红书链接，返回笔记元数据和视频地址。
 
 摘要请求：
 
@@ -99,6 +100,48 @@ uv run python scripts/export_openapi.py
 ```
 
 所有错误统一为 `{"detail": "...", "error_code": "UPPER_SNAKE_CASE", "stage": "..."}`。模型失败映射为 `MODEL_UNREACHABLE` / `MODEL_UNAUTHORIZED` / `MODEL_UPSTREAM_ERROR` / `MODEL_BAD_RESPONSE`，任务标记为 `failed` 且 `retryable=true`。
+
+### 解析小红书链接
+
+```json
+{"url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=..."}
+```
+
+支持 `xhslink.com` / `xhslink.cn` 短链，以及 `xiaohongshu.com` / `rednote.com` 的 `explore`、`discovery/item`、`user/profile/<作者>/<笔记>` 长链；完整 query（含 `xsec_token`）会保留在 `canonical_url` 里。短链会在同一次页面请求里跟随重定向，并复用返回的 HTML。主页、合集、搜索等非单条笔记链接返回 `UNSUPPORTED_URL`。
+
+```json
+{
+  "platform": "xiaohongshu",
+  "kind": "image",
+  "canonical_url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=...",
+  "title": "周末散步",
+  "author": "小林",
+  "published_at": "2025-11-24T16:00:00+00:00",
+  "tags": ["散步", "城市"],
+  "counts": {"liked": 1200, "collected": 34, "commented": 0, "shared": 3},
+  "video_url": null
+}
+```
+
+`kind` 为 `image`（图文/实况图）、`video`（纯视频）或 `mixed`（视频图集）。`video_url` 有原片 `originVideoKey` 时优先返回原片地址，否则返回 stream 中分辨率最高的一路；没有视频时为 `null`。
+
+错误码（`stage` 均为 `resolve`）：
+
+| HTTP | `error_code` | 说明 | 可重试 |
+|---|---|---|---|
+| 400 | `INVALID_URL` | 不是合法的小红书链接 | 否 |
+| 400 | `UNSUPPORTED_URL` | 主页、合集、搜索等非单条笔记链接 | 否 |
+| 502 | `DOWNLOAD_NETWORK_ERROR` | 页面网络请求失败 | 是 |
+| 504 | `DOWNLOAD_TIMEOUT` | 页面请求超时 | 是 |
+| 502 | `VIDEO_LOGIN_REQUIRED` | 落到登录页或安全验证页（只请求一次，不重试） | 是 |
+
+同一平台的页面请求之间至少间隔 `BREW_XHS_MIN_INTERVAL` 秒。页面抓取通过应用工厂注入的 fetcher 完成（生产使用 `curl_cffi` 的 Chrome 指纹；测试使用本地样例页面）。
+
+## 致谢与许可
+
+Brew 的小红书解析核心代码移植自 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（Copyright (C) JoeanAmier and contributors，GPL-3.0，上游 commit `e4fc8a61630bbe59c5002e1461302ff90eb1172b`）。移植文件、修改内容和上游对应关系见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+由于包含 GPL-3.0 衍生代码，Brew 整体以 GNU General Public License v3.0 发布，完整许可证见 [LICENSE](LICENSE)。
 
 ## 日志
 

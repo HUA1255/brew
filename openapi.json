@@ -300,6 +300,122 @@
         "title": "QueueHealth",
         "type": "object"
       },
+      "ResolveCounts": {
+        "properties": {
+          "collected": {
+            "title": "Collected",
+            "type": "integer"
+          },
+          "commented": {
+            "title": "Commented",
+            "type": "integer"
+          },
+          "liked": {
+            "title": "Liked",
+            "type": "integer"
+          },
+          "shared": {
+            "title": "Shared",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "liked",
+          "collected",
+          "commented",
+          "shared"
+        ],
+        "title": "ResolveCounts",
+        "type": "object"
+      },
+      "ResolveRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "url"
+        ],
+        "title": "ResolveRequest",
+        "type": "object"
+      },
+      "ResolveResponse": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "canonical_url": {
+            "title": "Canonical Url",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ResolveCounts"
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "video",
+              "mixed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "const": "xiaohongshu",
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "video_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Url"
+          }
+        },
+        "required": [
+          "platform",
+          "kind",
+          "canonical_url",
+          "title",
+          "author",
+          "published_at",
+          "tags",
+          "counts"
+        ],
+        "title": "ResolveResponse",
+        "type": "object"
+      },
       "SummaryJobRequest": {
         "additionalProperties": false,
         "properties": {
@@ -722,6 +838,47 @@
         "summary": "Get Job Result",
         "tags": [
           "jobs"
+        ]
+      }
+    },
+    "/v1/resolve": {
+      "post": {
+        "operationId": "resolve_v1_resolve_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResolveRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResolveResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Resolve",
+        "tags": [
+          "resolve"
         ]
       }
     }

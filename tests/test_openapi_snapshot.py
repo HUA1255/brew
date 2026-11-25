@@ -54,4 +54,5 @@ def test_documented_routes():
         ("GET", "/v1/jobs/{job_id}"),
         ("GET", "/v1/jobs/{job_id}/result"),
         ("DELETE", "/v1/jobs/{job_id}"),
+        ("POST", "/v1/resolve"),
     }

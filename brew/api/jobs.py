@@ -135,6 +135,37 @@ def get_job_result(job_id: str, request: Request) -> dict[str, Any]:
     }
 
 
+RETRY_NOT_ALLOWED = "只有失败且可重试的任务才能重试"
+CANCEL_NOT_ALLOWED = "只有排队中或运行中的任务可以取消"
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=JobResponse)
+def cancel_job(job_id: str, request: Request) -> dict[str, Any]:
+    store = _store(request)
+    job = _get_or_404(store, job_id, "cancel")
+    if job.status not in ("queued", "running"):
+        raise ApiError(409, CANCEL_NOT_ALLOWED, "JOB_NOT_CANCELLABLE", "cancel")
+    cancelled = store.cancel(job_id)
+    if cancelled is None:
+        # The job reached a terminal state between the read and the update.
+        raise ApiError(409, CANCEL_NOT_ALLOWED, "JOB_NOT_CANCELLABLE", "cancel")
+    request.app.state.worker.discard(job_id)
+    return cancelled.public()
+
+
+@router.post("/jobs/{job_id}/retry", response_model=JobResponse)
+def retry_job(job_id: str, request: Request) -> dict[str, Any]:
+    store = _store(request)
+    job = _get_or_404(store, job_id, "retry")
+    if job.status != "failed" or not job.retryable:
+        raise ApiError(409, RETRY_NOT_ALLOWED, "JOB_NOT_RETRYABLE", "retry")
+    retried = store.retry(job_id)
+    if retried is None:
+        raise ApiError(409, RETRY_NOT_ALLOWED, "JOB_NOT_RETRYABLE", "retry")
+    request.app.state.worker.submit(job_id)
+    return retried.public()
+
+
 @router.delete("/jobs/{job_id}", status_code=204, response_class=Response)
 def delete_job(job_id: str, request: Request) -> Response:
     store = _store(request)

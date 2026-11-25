@@ -72,6 +72,8 @@ uv run python scripts/export_openapi.py
 - `GET /v1/jobs`：列表，支持 `status`、`kind`、`limit`、`offset`。
 - `GET /v1/jobs/{id}`：任务状态（`queued` / `running` / `succeeded` / `failed` / `cancelled`）。
 - `GET /v1/jobs/{id}/result`：成功后的结果；未成功返回 `409`。
+- `POST /v1/jobs/{id}/cancel`：取消排队中或运行中的任务，返回 `200` 和 `cancelled` 任务；其他状态返回 `409`。
+- `POST /v1/jobs/{id}/retry`：重试失败且 `retryable=true` 的任务，复用同一任务 id，返回 `200` 和 `queued` 任务；其他状态返回 `409`。
 - `DELETE /v1/jobs/{id}`：删除已结束的任务，返回 `204`；活动任务返回 `409`。
 
 摘要请求：

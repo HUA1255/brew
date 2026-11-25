@@ -96,24 +96,42 @@ def live_photo_urls(images: Any) -> list[str | None]:
     return result
 
 
-def _deep_get(data: Any, keys: tuple[str, ...]) -> Any:
+def deep_get(data: Any, keys: tuple[str, ...]) -> Any:
+    """Walk nested mappings; ``[-1]`` selects the last map/list value."""
     current = data
     for key in keys:
-        if not isinstance(current, dict):
+        if key == "[-1]":
+            current = _last_map_value(current)
+        elif isinstance(current, dict):
+            current = current.get(key)
+        else:
             return None
-        current = current.get(key)
         if current is None:
             return None
     return current
 
 
+def _last_map_value(container: Any) -> Any:
+    if isinstance(container, dict):
+        values = list(container.values())
+        return values[-1] if values else None
+    if isinstance(container, list):
+        if not container:
+            return None
+        last = container[-1]
+        if isinstance(last, list) and len(last) == 2:
+            return last[1]
+        return last
+    return None
+
+
 def select_video_url(video: Any) -> str | None:
     """Prefer the original ``originVideoKey``; else the highest stream."""
-    origin_key = _deep_get(video, ("consumer", "originVideoKey"))
+    origin_key = deep_get(video, ("consumer", "originVideoKey"))
     if isinstance(origin_key, str) and origin_key:
         return unescape_url(f"https://sns-video-bd.xhscdn.com/{origin_key}")
 
-    stream = _deep_get(video, ("media", "stream"))
+    stream = deep_get(video, ("media", "stream"))
     if not isinstance(stream, dict):
         return None
 

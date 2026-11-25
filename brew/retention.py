@@ -1,6 +1,6 @@
 """Delete collected files that home never picked up.
 
-Runs once at startup and then every ``settings.snapshot_interval`` seconds.
+Runs once at startup and then every ``settings.retention_interval`` seconds.
 Only files whose job is already terminal are eligible; a job that is queued
 or running keeps its files regardless of age. Tests inject ``clock`` so the
 cutoff moves without sleeping.

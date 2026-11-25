@@ -15,7 +15,9 @@ from brew import db
 from brew.jobs import Job, TERMINAL_STATUSES, is_retryable_error, utc_now
 
 
-class JobStore:
+class _StoreBase:
+    """Shared SQLite connection lifecycle for JobStore and FileStore."""
+
     def __init__(self, db_path: Path):
         self._lock = threading.RLock()
         self._closed = False
@@ -23,11 +25,11 @@ class JobStore:
         db.init_schema(self._conn)
 
     def close(self) -> None:
-        """Close the connection; later worker writes become no-ops.
+        """Close the connection; later reads return empty and writes no-op.
 
         The worker thread may still be inside an in-flight model call when
-        shutdown gives up on it, so every mutating method checks ``_closed``
-        under the lock and refuses to write after shutdown.
+        shutdown gives up on it, so every method checks ``_closed`` under the
+        lock and refuses to touch the closed connection.
         """
         with self._lock:
             if self._closed:
@@ -35,6 +37,8 @@ class JobStore:
             self._closed = True
             self._conn.close()
 
+
+class JobStore(_StoreBase):
     def ping(self) -> bool:
         with self._lock:
             if self._closed:
@@ -287,21 +291,8 @@ class FileRecord:
         }
 
 
-class FileStore:
+class FileStore(_StoreBase):
     """Thread-safe persisted metadata for downloaded job files."""
-
-    def __init__(self, db_path: Path):
-        self._lock = threading.RLock()
-        self._closed = False
-        self._conn = db.connect(db_path)
-        db.init_schema(self._conn)
-
-    def close(self) -> None:
-        with self._lock:
-            if self._closed:
-                return
-            self._closed = True
-            self._conn.close()
 
     def create(
         self,

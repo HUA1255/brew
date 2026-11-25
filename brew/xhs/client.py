@@ -6,11 +6,11 @@ Licensed under the GNU General Public License v3.0.
 Upstream commit: e4fc8a61630bbe59c5002e1461302ff90eb1172b
 Modified for Brew; see THIRD_PARTY_NOTICES.md.
 
-Differences from upstream: at most two page requests per resolve (a block
-caused by a missing/expired cookie triggers one guest-cookie upgrade and one
-retry), short-link redirects are followed inside that request and the returned
-HTML is reused, a monotonic per-platform rate limiter, and failures are
-reported as Brew API error codes.
+Differences from upstream: one page request, plus at most one guest-cookie
+escalation round (homepage + one retry); never loops. Short-link redirects are
+followed inside that request and the returned HTML is reused, a monotonic
+per-platform rate limiter spaces requests, and failures are reported as Brew
+API error codes.
 """
 
 from __future__ import annotations
@@ -22,6 +22,7 @@ from typing import Mapping
 from urllib.parse import urlsplit
 
 from brew.errors import ApiError
+from brew.xhs.errors import http_status_error, map_fetch_error
 from brew.xhs.fetcher import Fetcher, FetchNetworkError, FetchTimeout
 from brew.xhs.parser import (
     ParsedNote,
@@ -118,21 +119,17 @@ async def _fetch_once(
     await limiter.wait()
     try:
         response = await fetcher.fetch(target.url, cookie=cookie)
-    except FetchTimeout as error:
-        raise ApiError(
-            504, "小红书页面请求超时", "DOWNLOAD_TIMEOUT", "resolve"
-        ) from error
-    except FetchNetworkError as error:
-        raise ApiError(
-            502, "小红书页面请求失败", "DOWNLOAD_NETWORK_ERROR", "resolve"
-        ) from error
+    except (FetchTimeout, FetchNetworkError) as error:
+        map_fetch_error(
+            error,
+            stage="resolve",
+            timeout_detail="小红书页面请求超时",
+            network_detail="小红书页面请求失败",
+        )
 
     if response.status_code >= 400:
-        raise ApiError(
-            502,
-            f"小红书页面请求失败（HTTP {response.status_code}）",
-            "DOWNLOAD_NETWORK_ERROR",
-            "resolve",
+        raise http_status_error(
+            response.status_code, stage="resolve", detail="小红书页面请求失败"
         )
 
     canonical_url = response.url
@@ -170,20 +167,16 @@ async def _acquire_guest_cookie(
     await limiter.wait()
     try:
         response = await fetcher.fetch(homepage)
-    except FetchTimeout as error:
-        raise ApiError(
-            504, "小红书首页请求超时", "DOWNLOAD_TIMEOUT", "resolve"
-        ) from error
-    except FetchNetworkError as error:
-        raise ApiError(
-            502, "小红书首页请求失败", "DOWNLOAD_NETWORK_ERROR", "resolve"
-        ) from error
+    except (FetchTimeout, FetchNetworkError) as error:
+        map_fetch_error(
+            error,
+            stage="resolve",
+            timeout_detail="小红书首页请求超时",
+            network_detail="小红书首页请求失败",
+        )
     if response.status_code >= 400:
-        raise ApiError(
-            502,
-            f"小红书首页请求失败（HTTP {response.status_code}）",
-            "DOWNLOAD_NETWORK_ERROR",
-            "resolve",
+        raise http_status_error(
+            response.status_code, stage="resolve", detail="小红书首页请求失败"
         )
     return guest_cookie_from(response.cookies)
 

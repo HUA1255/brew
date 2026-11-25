@@ -26,6 +26,11 @@ logger = logging.getLogger("brew.worker")
 CLASSIFY_STAGE = "classify"
 SUMMARIZE_STAGE = "summarize"
 
+# A worker stuck in a model call must not stall shutdown forever. After this
+# grace period the store is closed, and its write guards keep the abandoned
+# worker from publishing a terminal state.
+STOP_JOIN_TIMEOUT = 1.0
+
 
 class Worker:
     def __init__(
@@ -41,6 +46,7 @@ class Worker:
         self._llm_transport = llm_transport
         self._session_id = session_id
         self._queue: queue.Queue[str | None] = queue.Queue()
+        self._queue_lock = threading.Lock()
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -50,7 +56,7 @@ class Worker:
     def start(self) -> None:
         self._store.reset_running_to_queued()
         for job_id in self._store.queued_job_ids():
-            self._queue.put(job_id)
+            self.submit(job_id)
         self._thread = threading.Thread(
             target=self._loop, name="brew-worker", daemon=True
         )
@@ -58,14 +64,34 @@ class Worker:
 
     def stop(self) -> None:
         self._stop.set()
-        self._queue.put(None)
+        with self._queue_lock:
+            self._queue.put(None)
         thread = self._thread
         if thread is not None:
-            thread.join(timeout=5.0)
+            thread.join(timeout=STOP_JOIN_TIMEOUT)
 
     # -- introspection -------------------------------------------------
     def submit(self, job_id: str) -> None:
-        self._queue.put(job_id)
+        with self._queue_lock:
+            self._queue.put(job_id)
+
+    def discard(self, job_id: str) -> None:
+        """Remove a queued job id from the in-memory queue (best effort).
+
+        The worker re-reads the job row before starting, so a job cancelled
+        while it is being dequeued is still skipped.
+        """
+        with self._queue_lock:
+            retained: list[str | None] = []
+            while True:
+                try:
+                    item = self._queue.get_nowait()
+                except queue.Empty:
+                    break
+                if item != job_id:
+                    retained.append(item)
+            for item in retained:
+                self._queue.put(item)
 
     def queue_length(self) -> int:
         return self._queue.qsize()

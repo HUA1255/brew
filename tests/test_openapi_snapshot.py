@@ -32,6 +32,13 @@ def test_openapi_matches_the_snapshot():
     assert actual == expected, f"OpenAPI changed; {REGENERATE}"
 
 
+def test_summary_type_enum_includes_tuwen():
+    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    prop = schema["components"]["schemas"]["SummaryJobRequest"]["properties"]["type"]
+    enums = [branch["enum"] for branch in prop["anyOf"] if "enum" in branch]
+    assert enums == [["会议", "口述灵感", "课程讲座", "视频", "图文"]]
+
+
 def test_every_documented_path_is_under_v1():
     schema = json.loads(_snapshot_bytes().decode("utf-8"))
     paths = schema["paths"]
@@ -53,6 +60,8 @@ def test_documented_routes():
         ("GET", "/v1/jobs"),
         ("GET", "/v1/jobs/{job_id}"),
         ("GET", "/v1/jobs/{job_id}/result"),
+        ("POST", "/v1/jobs/{job_id}/cancel"),
+        ("POST", "/v1/jobs/{job_id}/retry"),
         ("DELETE", "/v1/jobs/{job_id}"),
         ("POST", "/v1/resolve"),
     }

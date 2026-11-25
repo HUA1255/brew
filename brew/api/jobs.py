@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from brew.errors import ApiError
 from brew.jobs import SUPPORTED_KINDS, TERMINAL_STATUSES
@@ -13,7 +13,7 @@ from brew.store import JobStore
 
 router = APIRouter()
 
-SummaryType = Literal["会议", "口述灵感", "课程讲座", "视频"]
+SummaryType = Literal["会议", "口述灵感", "课程讲座", "视频", "图文"]
 MaterialKind = Literal["transcript", "text", "ocr"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 
@@ -24,12 +24,26 @@ class Material(BaseModel):
     kind: MaterialKind
     content: str = Field(min_length=1)
 
+    @field_validator("content")
+    @classmethod
+    def _content_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("材料内容不能为空")
+        return value
+
 
 class Background(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, min_length=1)
     author: str | None = Field(default=None, min_length=1)
+
+    @field_validator("title", "author")
+    @classmethod
+    def _not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("背景字段不能为空")
+        return value
 
 
 class SummaryJobRequest(BaseModel):
@@ -119,6 +133,37 @@ def get_job_result(job_id: str, request: Request) -> dict[str, Any]:
         "kind": job.kind,
         "result": job.result or {},
     }
+
+
+RETRY_NOT_ALLOWED = "只有失败且可重试的任务才能重试"
+CANCEL_NOT_ALLOWED = "只有排队中或运行中的任务可以取消"
+
+
+@router.post("/jobs/{job_id}/cancel", response_model=JobResponse)
+def cancel_job(job_id: str, request: Request) -> dict[str, Any]:
+    store = _store(request)
+    job = _get_or_404(store, job_id, "cancel")
+    if job.status not in ("queued", "running"):
+        raise ApiError(409, CANCEL_NOT_ALLOWED, "JOB_NOT_CANCELLABLE", "cancel")
+    cancelled = store.cancel(job_id)
+    if cancelled is None:
+        # The job reached a terminal state between the read and the update.
+        raise ApiError(409, CANCEL_NOT_ALLOWED, "JOB_NOT_CANCELLABLE", "cancel")
+    request.app.state.worker.discard(job_id)
+    return cancelled.public()
+
+
+@router.post("/jobs/{job_id}/retry", response_model=JobResponse)
+def retry_job(job_id: str, request: Request) -> dict[str, Any]:
+    store = _store(request)
+    job = _get_or_404(store, job_id, "retry")
+    if job.status != "failed" or not job.retryable:
+        raise ApiError(409, RETRY_NOT_ALLOWED, "JOB_NOT_RETRYABLE", "retry")
+    retried = store.retry(job_id)
+    if retried is None:
+        raise ApiError(409, RETRY_NOT_ALLOWED, "JOB_NOT_RETRYABLE", "retry")
+    request.app.state.worker.submit(job_id)
+    return retried.public()
 
 
 @router.delete("/jobs/{job_id}", status_code=204, response_class=Response)

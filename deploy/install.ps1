@@ -908,7 +908,7 @@ if ($IsDryRun) {
         Write-Info "Port check: cannot inspect TCP listeners on this platform."
     }
     elseif ($portListenState) {
-        Write-Warn "Port $Port is already listening on this host. A real install will fail unless that listener is the '$ServiceName' service that this script stops."
+        Write-Warn "Port check: $Port is already listening on this host. A real install will fail unless that listener is the '$ServiceName' service that this script stops."
     }
     else {
         Write-Info "Port check: $Port is free."

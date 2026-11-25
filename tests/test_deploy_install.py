@@ -165,7 +165,7 @@ def test_dry_run_warns_when_port_is_already_listening(tmp_path: Path) -> None:
     output = _combined_output(result)
     assert result.returncode == 0, output
     assert f"Port:      {port}" in output
-    assert f"Port {port} is already listening" in output
+    assert f"Port check: {port} is already listening" in output
     assert not root.exists()
 
 

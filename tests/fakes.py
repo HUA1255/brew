@@ -188,9 +188,13 @@ class FakeFetcher:
         self.binary: dict[str, tuple[bytes, str | None]] = {}
         self.calls: list[dict] = []
         self.mode = "ok"
+        self.byte_mode: str | None = None
+        self.fail_bytes: dict[str, str] = {}
         self.status_code = 200
         self.delay = 0.0
         self._page_cursor: dict[str, int] = {}
+        self.active_bytes = 0
+        self.max_active_bytes = 0
 
     def add_page(
         self,
@@ -230,10 +234,11 @@ class FakeFetcher:
             }
         )
 
-    def _raise_if_failing(self) -> None:
-        if self.mode == "timeout":
+    def _raise_if_failing(self, mode: str | None = None) -> None:
+        mode = mode or self.mode
+        if mode == "timeout":
             raise FetchTimeout("fake timeout")
-        if self.mode == "network":
+        if mode in {"network", "network_error"}:
             raise FetchNetworkError("fake network error")
 
     async def fetch(self, url: str, *, cookie: str | None = None) -> FetchResponse:
@@ -259,16 +264,26 @@ class FakeFetcher:
         self, url: str, *, cookie: str | None = None
     ) -> tuple[bytes, str | None]:
         self._record(url, cookie, "bytes")
-        if self.delay:
-            await asyncio.sleep(self.delay)
-        self._raise_if_failing()
-        if url not in self.binary:
-            raise AssertionError(f"unexpected byte fetch: {url}")
-        return self.binary[url]
+        self.active_bytes += 1
+        self.max_active_bytes = max(self.max_active_bytes, self.active_bytes)
+        try:
+            if self.delay:
+                await asyncio.sleep(self.delay)
+            mode = self.fail_bytes.get(url) or self.byte_mode
+            self._raise_if_failing(mode)
+            if url not in self.binary:
+                raise AssertionError(f"unexpected byte fetch: {url}")
+            return self.binary[url]
+        finally:
+            self.active_bytes -= 1
 
     @property
     def page_calls(self) -> list[dict]:
         return [call for call in self.calls if call["kind"] == "page"]
+
+    @property
+    def byte_calls(self) -> list[dict]:
+        return [call for call in self.calls if call["kind"] == "bytes"]
 
     @property
     def times(self) -> list[float]:

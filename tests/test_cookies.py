@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from fakes import FakeFetcher
-from helpers import AUTH
+from helpers import AUTH, wait_terminal
 
 SAMPLES = Path(__file__).parent / "samples" / "xhs"
 
@@ -15,6 +15,11 @@ IMAGE_ID = "68a1b2c3d4e5f60718293a4b"
 IMAGE_URL = (
     f"https://www.xiaohongshu.com/explore/{IMAGE_ID}"
     "?xsec_token=TOKEN_IMAGE&xsec_source=pc_share"
+)
+VIDEO_ID = "68a1b2c3d4e5f60718293a4c"
+VIDEO_URL = (
+    f"https://www.xiaohongshu.com/explore/{VIDEO_ID}"
+    "?xsec_token=TOKEN_VIDEO&xsec_source=pc_share"
 )
 REDNOTE_ID = "68a1b2c3d4e5f60718293a50"
 REDNOTE_URL = (
@@ -448,6 +453,55 @@ def test_guest_acquisition_cannot_overwrite_a_concurrent_upload(start, settings)
     text = read_cookie_file(settings)
     assert text.startswith("# source=uploaded\n")
     assert text.endswith(UPLOADED_COOKIE + "\n")
+
+
+def _collect(client, url: str):
+    response = client.post(
+        "/v1/jobs", headers=AUTH, json={"kind": "collect", "url": url}
+    )
+    assert response.status_code == 201, response.text
+    return wait_terminal(client, response.json()["id"])
+
+
+def test_collect_uses_the_uploaded_cookie(start, fake_fetcher, settings):
+    fake_fetcher.add_page(VIDEO_URL, sample("video_origin.html"), final_url=VIDEO_URL)
+
+    with start() as client:
+        upload = client.put(
+            "/v1/xiaohongshu/cookies",
+            headers=AUTH,
+            json={"cookie": UPLOADED_COOKIE},
+        )
+        assert upload.status_code == 204, upload.text
+        job = _collect(client, VIDEO_URL)
+
+    assert job["status"] == "succeeded", job
+    assert fake_fetcher.page_calls[0]["cookie"] == UPLOADED_COOKIE
+
+
+def test_blocked_collect_acquires_a_guest_cookie(
+    start, fake_fetcher, settings
+):
+    fake_fetcher.add_page(VIDEO_URL, sample("login.html"), final_url=VIDEO_URL)
+    fake_fetcher.add_next_page(
+        VIDEO_URL, sample("video_origin.html"), final_url=VIDEO_URL
+    )
+    fake_fetcher.add_page(
+        XHS_HOMEPAGE,
+        "<html></html>",
+        set_cookie={"a1": "guest-a1", "web_session": "guest-session"},
+    )
+
+    with start() as client:
+        job = _collect(client, VIDEO_URL)
+
+    assert job["status"] == "succeeded", job
+    assert [call["cookie"] for call in fake_fetcher.page_calls] == [
+        None,
+        None,
+        GUEST_COOKIE,
+    ]
+    assert read_cookie_file(settings).startswith("# source=guest\n")
 
 
 def test_uploaded_cookie_survives_a_restart(start, fake_fetcher, settings):

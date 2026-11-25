@@ -16,6 +16,7 @@ reported as Brew API error codes.
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from typing import Mapping
 from urllib.parse import urlsplit
@@ -44,21 +45,30 @@ GUEST_COOKIE_NAMES = ("a1", "web_session")
 
 
 class PageRateLimiter:
-    """Serialize page requests and keep a minimum gap between their starts."""
+    """Serialize page requests and keep a minimum gap between their starts.
+
+    Uses a threading lock and an absolute planned-start time so the limiter
+    can be shared by the HTTP event loop and the worker's per-job loops (the
+    ``asyncio.run`` boundary makes an ``asyncio.Lock`` unsafe here).
+    """
 
     def __init__(self, min_interval: float, *, clock=time.monotonic) -> None:
         self.min_interval = max(0.0, float(min_interval))
         self._clock = clock
-        self._lock = asyncio.Lock()
+        self._lock = threading.Lock()
         self._last_started: float | None = None
 
     async def wait(self) -> None:
-        async with self._lock:
+        with self._lock:
+            now = self._clock()
+            delay = 0.0
             if self._last_started is not None and self.min_interval > 0:
-                delay = self._last_started + self.min_interval - self._clock()
-                if delay > 0:
-                    await asyncio.sleep(delay)
-            self._last_started = self._clock()
+                delay = self._last_started + self.min_interval - now
+                if delay < 0:
+                    delay = 0.0
+            self._last_started = now + delay
+        if delay > 0:
+            await asyncio.sleep(delay)
 
 
 def _invalid(detail: str) -> ApiError:

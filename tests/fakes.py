@@ -1,0 +1,166 @@
+"""Fake upstream model used by the HTTP tests (fully offline)."""
+
+from __future__ import annotations
+
+import json
+import threading
+
+import httpx
+
+CLASSIFY_SYSTEM = "你只负责判断录音类型，回复必须是一个 JSON 对象。"
+SUMMARY_SYSTEM = "你是中文录音整理助手，只输出 Markdown 摘要正文。"
+PROBE_PROMPT = "ping"
+
+_FAILURE_MODES = frozenset(
+    {"401", "403", "500", "transport", "non_json", "bad_shape", "blank"}
+)
+
+
+class FakeModel:
+    """An ``httpx.MockTransport`` that records requests and can fail on demand.
+
+    ``mode`` applies to classify/summary/vision calls; ``probe_mode`` only to
+    the tiny ``/v1/health`` probe. Both accept ``ok`` or one of
+    ``401``/``403``/``500``/``transport``/``non_json``/``bad_shape``/``blank``.
+    """
+
+    def __init__(self) -> None:
+        self.requests: list[dict] = []
+        self.type_reply = '{"type": "会议"}'
+        self.summary_reply = "## 结论\n\n录音分页开始做了。"
+        self.vision_reply = '{"text": "", "description": "fake image"}'
+        self.mode = "ok"
+        self.probe_mode = "ok"
+        self.classify_mode: str | None = None
+        self.summary_mode: str | None = None
+        # Tests may clear this gate to hold a request inside the worker.
+        self.gate = threading.Event()
+        self.gate.set()
+        self.transport = httpx.MockTransport(self._handle)
+
+    # -- transport -----------------------------------------------------
+    @staticmethod
+    def _is_probe(body: dict) -> bool:
+        messages = body.get("messages") or []
+        if not messages:
+            return False
+        last = messages[-1].get("content")
+        return body.get("max_tokens") == 1 and last == PROBE_PROMPT
+
+    @staticmethod
+    def _system(body: dict) -> str:
+        for message in body.get("messages") or []:
+            if message.get("role") == "system":
+                return message.get("content") or ""
+        return ""
+
+    @staticmethod
+    def _last(body: dict):
+        messages = body.get("messages") or []
+        return messages[-1].get("content") if messages else None
+
+    def _category(self, body: dict) -> str:
+        if self._is_probe(body):
+            return "probe"
+        last = self._last(body)
+        if isinstance(last, list):
+            return "vision"
+        system = self._system(body)
+        if system == CLASSIFY_SYSTEM:
+            return "classify"
+        if system == SUMMARY_SYSTEM:
+            return "summary"
+        return "other"
+
+    def _mode_for(self, category: str) -> str:
+        if category == "probe":
+            return self.probe_mode
+        if category == "classify" and self.classify_mode:
+            return self.classify_mode
+        if category == "summary" and self.summary_mode:
+            return self.summary_mode
+        return self.mode
+
+    @staticmethod
+    def _failure(mode: str) -> httpx.Response:
+        if mode == "transport":
+            raise httpx.ConnectError("fake connection refused")
+        if mode in {"401", "403", "500"}:
+            return httpx.Response(
+                int(mode), json={"error": {"message": "fake upstream error"}}
+            )
+        if mode == "non_json":
+            return httpx.Response(200, text="<html>this is not json</html>")
+        if mode == "bad_shape":
+            return httpx.Response(200, json={"choices": []})
+        if mode == "blank":
+            return httpx.Response(
+                200, json={"choices": [{"message": {"content": "   "}}]}
+            )
+        raise AssertionError(f"unknown fake mode: {mode}")
+
+    def _handle(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content.decode("utf-8"))
+        self.requests.append(
+            {
+                "url": str(request.url),
+                "headers": dict(request.headers),
+                "json": body,
+            }
+        )
+        category = self._category(body)
+        mode = self._mode_for(category)
+        if mode in _FAILURE_MODES:
+            return self._failure(mode)
+
+        if category != "probe":
+            assert self.gate.wait(10), "fake model gate was never released"
+        if category == "probe":
+            content = "pong"
+        elif category == "classify":
+            content = self.type_reply
+        elif category == "vision":
+            content = self.vision_reply
+        else:
+            content = self.summary_reply
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"role": "assistant", "content": content}}]},
+        )
+
+    # -- inspection ----------------------------------------------------
+    def reset(self) -> None:
+        self.requests.clear()
+
+    @property
+    def calls(self) -> list[dict]:
+        return list(self.requests)
+
+    @property
+    def prompts(self) -> list[str]:
+        prompts = []
+        for call in self.requests:
+            category = self._category(call["json"])
+            if category in {"classify", "summary"}:
+                prompts.append(self._last(call["json"]))
+        return prompts
+
+    @property
+    def classify_prompts(self) -> list[str]:
+        return [
+            self._last(call["json"])
+            for call in self.requests
+            if self._category(call["json"]) == "classify"
+        ]
+
+    @property
+    def summary_prompts(self) -> list[str]:
+        return [
+            self._last(call["json"])
+            for call in self.requests
+            if self._category(call["json"]) == "summary"
+        ]
+
+    @property
+    def probe_requests(self) -> list[dict]:
+        return [call for call in self.requests if self._category(call["json"]) == "probe"]

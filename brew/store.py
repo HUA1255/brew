@@ -1,4 +1,4 @@
-"""Thread-safe job persistence on top of SQLite."""
+"""Thread-safe job and file persistence on top of SQLite."""
 
 from __future__ import annotations
 
@@ -6,11 +6,13 @@ import json
 import sqlite3
 import threading
 import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from brew import db
-from brew.jobs import Job, is_retryable_error, utc_now
+from brew.jobs import Job, TERMINAL_STATUSES, is_retryable_error, utc_now
 
 
 class JobStore:
@@ -234,3 +236,186 @@ class JobStore:
                 return False
             cursor = self._conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
         return cursor.rowcount > 0
+
+
+def _parse_timestamp(value: str) -> datetime | None:
+    try:
+        parsed = datetime.fromisoformat(value)
+    except (TypeError, ValueError):
+        return None
+    if parsed.tzinfo is None:
+        return parsed.replace(tzinfo=timezone.utc)
+    return parsed
+
+
+@dataclass(frozen=True)
+class FileRecord:
+    """One stored media file belonging to a collect job."""
+
+    id: str
+    job_id: str
+    filename: str
+    content_type: str | None
+    size_bytes: int
+    sha256: str | None
+    stored_path: str
+    created_at: str
+
+    @classmethod
+    def from_row(cls, row) -> "FileRecord":
+        return cls(
+            id=row["id"],
+            job_id=row["job_id"],
+            filename=row["filename"],
+            content_type=row["content_type"],
+            size_bytes=int(row["size_bytes"]),
+            sha256=row["sha256"],
+            stored_path=row["stored_path"] or "",
+            created_at=row["created_at"],
+        )
+
+    def public(self) -> dict[str, Any]:
+        """Metadata for the HTTP API; the internal path never escapes."""
+        return {
+            "id": self.id,
+            "filename": self.filename,
+            "content_type": self.content_type,
+            "size_bytes": self.size_bytes,
+            "sha256": self.sha256,
+            "created_at": self.created_at,
+            "download_url": f"/v1/jobs/{self.job_id}/files/{self.id}/content",
+        }
+
+
+class FileStore:
+    """Thread-safe persisted metadata for downloaded job files."""
+
+    def __init__(self, db_path: Path):
+        self._lock = threading.RLock()
+        self._closed = False
+        self._conn = db.connect(db_path)
+        db.init_schema(self._conn)
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
+            self._conn.close()
+
+    def create(
+        self,
+        *,
+        job_id: str,
+        filename: str,
+        content_type: str | None,
+        size_bytes: int,
+        sha256: str | None,
+        stored_path: str,
+        created_at: str,
+    ) -> FileRecord:
+        file_id = str(uuid.uuid4())
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("文件存储已关闭")
+            self._conn.execute(
+                """
+                INSERT INTO files (id, job_id, filename, content_type,
+                                   size_bytes, sha256, stored_path, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    file_id,
+                    job_id,
+                    filename,
+                    content_type,
+                    size_bytes,
+                    sha256,
+                    stored_path,
+                    created_at,
+                ),
+            )
+        record = self.get(job_id, file_id)
+        assert record is not None
+        return record
+
+    def get(self, job_id: str, file_id: str) -> FileRecord | None:
+        with self._lock:
+            if self._closed:
+                return None
+            row = self._conn.execute(
+                "SELECT * FROM files WHERE id = ? AND job_id = ?",
+                (file_id, job_id),
+            ).fetchone()
+        return FileRecord.from_row(row) if row is not None else None
+
+    def list_for_job(self, job_id: str) -> list[FileRecord]:
+        with self._lock:
+            if self._closed:
+                return []
+            rows = self._conn.execute(
+                "SELECT * FROM files WHERE job_id = ? ORDER BY rowid ASC",
+                (job_id,),
+            ).fetchall()
+        return [FileRecord.from_row(row) for row in rows]
+
+    def delete(self, job_id: str, file_id: str) -> FileRecord | None:
+        with self._lock:
+            if self._closed:
+                return None
+            row = self._conn.execute(
+                "SELECT * FROM files WHERE id = ? AND job_id = ?",
+                (file_id, job_id),
+            ).fetchone()
+            if row is None:
+                return None
+            self._conn.execute("DELETE FROM files WHERE id = ?", (file_id,))
+        return FileRecord.from_row(row)
+
+    def delete_for_job(self, job_id: str) -> list[FileRecord]:
+        with self._lock:
+            if self._closed:
+                return []
+            rows = self._conn.execute(
+                "SELECT * FROM files WHERE job_id = ?", (job_id,)
+            ).fetchall()
+            self._conn.execute("DELETE FROM files WHERE job_id = ?", (job_id,))
+        return [FileRecord.from_row(row) for row in rows]
+
+    def delete_by_id(self, file_id: str) -> FileRecord | None:
+        with self._lock:
+            if self._closed:
+                return None
+            row = self._conn.execute(
+                "SELECT * FROM files WHERE id = ?", (file_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            self._conn.execute("DELETE FROM files WHERE id = ?", (file_id,))
+        return FileRecord.from_row(row)
+
+    def expired(self, cutoff: datetime) -> list[FileRecord]:
+        """Files older than ``cutoff`` whose job is no longer active."""
+        cutoff = (
+            cutoff.replace(tzinfo=timezone.utc)
+            if cutoff.tzinfo is None
+            else cutoff
+        )
+        with self._lock:
+            if self._closed:
+                return []
+            rows = self._conn.execute(
+                """
+                SELECT files.*, jobs.status AS job_status
+                  FROM files JOIN jobs ON jobs.id = files.job_id
+                 ORDER BY files.rowid ASC
+                """
+            ).fetchall()
+        expired: list[FileRecord] = []
+        for row in rows:
+            if row["job_status"] not in TERMINAL_STATUSES:
+                continue
+            created_at = _parse_timestamp(row["created_at"])
+            if created_at is not None and created_at < cutoff:
+                expired.append(FileRecord.from_row(row))
+        return expired

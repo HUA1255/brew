@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import Any, Literal
+import shutil
+from pathlib import Path
+from typing import Annotated, Any, Literal, Union
 
 from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -55,6 +57,25 @@ class SummaryJobRequest(BaseModel):
     background: Background | None = None
 
 
+class CollectJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["collect"]
+    url: str = Field(min_length=1)
+
+    @field_validator("url")
+    @classmethod
+    def _url_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("链接不能为空")
+        return value
+
+
+JobRequest = Annotated[
+    Union[SummaryJobRequest, CollectJobRequest], Field(discriminator="kind")
+]
+
+
 class JobResponse(BaseModel):
     id: str
     kind: str
@@ -93,7 +114,7 @@ def _get_or_404(store: JobStore, job_id: str, stage: str):
 
 
 @router.post("/jobs", status_code=201, response_model=JobResponse)
-def create_job(payload: SummaryJobRequest, request: Request) -> dict[str, Any]:
+def create_job(payload: JobRequest, request: Request) -> dict[str, Any]:
     store = _store(request)
     job = store.create(payload.kind, payload.model_dump(mode="json"))
     request.app.state.worker.submit(job.id)
@@ -172,5 +193,13 @@ def delete_job(job_id: str, request: Request) -> Response:
     job = _get_or_404(store, job_id, "delete")
     if job.status not in TERMINAL_STATUSES:
         raise ApiError(409, "任务仍在进行中", "JOB_ACTIVE", "delete")
+    removed = request.app.state.file_store.delete_for_job(job_id)
+    for record in removed:
+        if record.stored_path:
+            Path(record.stored_path).unlink(missing_ok=True)
+    shutil.rmtree(
+        Path(request.app.state.settings.data_dir) / "jobs" / job_id,
+        ignore_errors=True,
+    )
     store.delete(job_id)
     return Response(status_code=204)

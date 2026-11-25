@@ -22,7 +22,7 @@ STAGES = (
     "cancelled",
 )
 
-SUPPORTED_KINDS = ("summary",)
+SUPPORTED_KINDS = ("summary", "collect")
 
 NON_RETRYABLE_ERROR_CODES = frozenset(
     {
@@ -42,7 +42,11 @@ def is_retryable_error(error_code: str | None) -> bool:
 
 
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat()
+    return utc_now_datetime().isoformat()
+
+
+def utc_now_datetime() -> datetime:
+    return datetime.now(timezone.utc)
 
 
 @dataclass(frozen=True)

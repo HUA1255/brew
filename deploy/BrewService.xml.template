@@ -3,8 +3,9 @@
   WinSW service definition for Brew.
   deploy/install.ps1 replaces the {{...}} placeholders and writes the result
   next to the WinSW executable as <root>\secrets\winsw\BrewService.xml.
-  The generated file contains the Bearer token and the model API key, so it
-  lives under <root>\secrets and must never be committed.
+  The generated file contains no secrets: it only points the process at
+  BREW_SETTINGS_FILE (<root>\secrets\settings.env), where the Bearer token
+  and the model API key live. Never commit the generated file.
 -->
 <service>
   <id>{{SERVICE_ID}}</id>

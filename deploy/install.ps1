@@ -319,45 +319,8 @@ function Write-EnvFile {
     [System.IO.File]::WriteAllText($Path, $text, $utf8NoBom)
 }
 
-function ConvertTo-XmlEscaped {
-    param([string]$Value)
-    if ($null -eq $Value) {
-        return ''
-    }
-    return $Value.Replace('&', '&amp;').Replace('<', '&lt;').Replace('>', '&gt;').Replace('"', '&quot;').Replace("'", '&apos;')
-}
-
-function Write-ServiceXml {
-    param(
-        [Parameter(Mandatory = $true)][string]$TemplatePath,
-        [Parameter(Mandatory = $true)][string]$Destination,
-        [Parameter(Mandatory = $true)][System.Collections.Specialized.OrderedDictionary]$SettingsValues,
-        [Parameter(Mandatory = $true)][string]$PythonPath,
-        [Parameter(Mandatory = $true)][string]$Arguments,
-        [Parameter(Mandatory = $true)][string]$WorkingDirectory,
-        [Parameter(Mandatory = $true)][string]$LogDirectory,
-        [Parameter(Mandatory = $true)][string]$ServiceId,
-        [Parameter(Mandatory = $true)][string]$DisplayName
-    )
-
-    $template = Get-Content -LiteralPath $TemplatePath -Raw -Encoding UTF8
-    $envLines = New-Object System.Collections.Generic.List[string]
-    foreach ($key in $SettingsValues.Keys) {
-        $envLines.Add('  <env name="' + (ConvertTo-XmlEscaped ([string]$key)) + '" value="' + (ConvertTo-XmlEscaped ([string]($SettingsValues[$key]))) + '"/>')
-    }
-    $xml = $template
-    $xml = $xml.Replace('{{SERVICE_ID}}', (ConvertTo-XmlEscaped $ServiceId))
-    $xml = $xml.Replace('{{SERVICE_NAME}}', (ConvertTo-XmlEscaped $DisplayName))
-    $xml = $xml.Replace('{{SERVICE_DESCRIPTION}}', (ConvertTo-XmlEscaped 'Brew content node: LAN HTTP service for link resolution, collection, image reading and summaries (automatic start, crash restart)'))
-    $xml = $xml.Replace('{{PYTHON_EXE}}', (ConvertTo-XmlEscaped $PythonPath))
-    $xml = $xml.Replace('{{SERVER_ARGUMENTS}}', (ConvertTo-XmlEscaped $Arguments))
-    $xml = $xml.Replace('{{WORKING_DIRECTORY}}', (ConvertTo-XmlEscaped $WorkingDirectory))
-    $xml = $xml.Replace('{{LOG_DIRECTORY}}', (ConvertTo-XmlEscaped $LogDirectory))
-    $xml = $xml.Replace('{{SERVICE_ENV}}', ($envLines -join [Environment]::NewLine))
-
-    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllText($Destination, $xml, $utf8NoBom)
-}
+# The renderer is a separate file so deployment tests can load it alone.
+. (Join-Path $PSScriptRoot 'render-service-xml.ps1')
 
 function Invoke-NativeCapture {
     <#
@@ -1057,14 +1020,14 @@ Write-Step 'Configuring the WinSW service'
 if ($IsDryRun) {
     $null = Get-WinSwExecutable -ServiceDirectory $ServiceDirectory -LocalSource $WinSwSource -DryRun
     Write-DryRun "Write WinSW XML $ServiceXmlPath (service '$ServiceName', LocalSystem, Automatic start, restart after 5 s, resetfailure 1 hour, logs in $LogDirectory)."
-    Write-DryRun "Inject every settings key as an <env> value (token and key included; the XML lives under secrets)."
+    Write-DryRun "Inject only BREW_SETTINGS_FILE=$SettingsPath (plus UTF-8 settings) as service environment; the token and model key stay in the settings file."
     Write-DryRun "Register service '$ServiceName' pointing at $PythonPath and start it."
 }
 else {
     $winSwExecutable = Get-WinSwExecutable -ServiceDirectory $ServiceDirectory -LocalSource $WinSwSource
     Write-ServiceXml -TemplatePath (Join-BrewPath $PSScriptRoot 'BrewService.xml.template') `
         -Destination $ServiceXmlPath `
-        -SettingsValues $settings `
+        -SettingsPath $SettingsPath `
         -PythonPath $PythonPath `
         -Arguments $ServerArguments `
         -WorkingDirectory $AppDirectory `

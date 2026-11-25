@@ -16,9 +16,9 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
-from brew.errors import ApiError
 from brew.store import FileStore
 from brew.xhs.client import PageRateLimiter, resolve_note
+from brew.xhs.errors import map_fetch_error
 from brew.xhs.fetcher import Fetcher, FetchNetworkError, FetchTimeout
 from brew.xhs.parser import ParsedNote
 
@@ -54,6 +54,15 @@ class MediaEntry:
     live: bool
 
 
+@dataclass(frozen=True)
+class Downloaded:
+    """A fetched media payload and the entry it belongs to."""
+
+    entry: MediaEntry
+    payload: bytes
+    content_type: str | None
+
+
 def media_entries(note: ParsedNote) -> list[MediaEntry]:
     """Image/live-video entries in ``imageList`` order (none for video notes)."""
     if note.kind not in {"image", "mixed"}:
@@ -86,28 +95,25 @@ def reset_staging(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
-async def _download(
-    fetcher: Fetcher, entry: MediaEntry
-) -> tuple[MediaEntry, bytes, str | None]:
+async def _download(fetcher: Fetcher, entry: MediaEntry) -> Downloaded:
     try:
         payload, content_type = await fetcher.fetch_bytes(entry.url)
-    except FetchTimeout as error:
-        raise ApiError(
-            504, f"媒体下载超时：{entry.url}", "DOWNLOAD_TIMEOUT", "download"
-        ) from error
-    except FetchNetworkError as error:
-        raise ApiError(
-            502, f"媒体下载失败：{entry.url}", "DOWNLOAD_NETWORK_ERROR", "download"
-        ) from error
-    return entry, payload, content_type
+    except (FetchTimeout, FetchNetworkError) as error:
+        map_fetch_error(
+            error,
+            stage="download",
+            timeout_detail=f"媒体下载超时：{entry.url}",
+            network_detail=f"媒体下载失败：{entry.url}",
+        )
+    return Downloaded(entry, payload, content_type)
 
 
 async def _download_all(
     fetcher: Fetcher, entries: list[MediaEntry]
-) -> list[tuple[MediaEntry, bytes, str | None]]:
+) -> list[Downloaded]:
     semaphore = asyncio.Semaphore(DOWNLOAD_CONCURRENCY)
 
-    async def run(entry: MediaEntry):
+    async def run(entry: MediaEntry) -> Downloaded:
         async with semaphore:
             return await _download(fetcher, entry)
 
@@ -153,8 +159,10 @@ async def collect_note(
         else:
             created_at = clock().isoformat()
             staging.mkdir(parents=True, exist_ok=True)
-            for entry, payload, content_type in downloaded:
-                normalized = normalize_content_type(content_type)
+            for download in downloaded:
+                entry = download.entry
+                payload = download.payload
+                normalized = normalize_content_type(download.content_type)
                 filename = filename_for(entry, normalized)
                 path = staging / filename
                 path.write_bytes(payload)

@@ -33,7 +33,7 @@ def settings(tmp_path: Path) -> Settings:
         http_timeout=5.0,
         retention_days=30,
         xhs_min_interval=0.0,
-        snapshot_interval=3600.0,
+        retention_interval=3600.0,
         host="127.0.0.1",
         port=17496,
         commit=None,

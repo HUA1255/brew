@@ -49,10 +49,22 @@ def test_from_env_applies_defaults_and_derived_paths(monkeypatch, tmp_path):
     assert settings.http_timeout == 120.0
     assert settings.retention_days == 30
     assert settings.xhs_min_interval == 6.0
-    assert settings.snapshot_interval == 3600.0
+    assert settings.retention_interval == 3600.0
     assert settings.host == "0.0.0.0"
     assert settings.port == 17496
     assert settings.commit is None
+
+
+def test_retention_interval_env_var_keeps_its_name(monkeypatch, tmp_path):
+    _clear_brew_env(monkeypatch)
+    monkeypatch.setenv("BREW_API_TOKEN", "tok")
+    monkeypatch.setenv("BREW_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("BREW_OPENCODE_API_KEY", "key")
+    monkeypatch.setenv("BREW_RETENTION_INTERVAL", "120")
+
+    settings = Settings.from_env()
+
+    assert settings.retention_interval == 120.0
 
 
 def test_settings_file_fills_missing_keys_and_env_wins(monkeypatch, tmp_path):
@@ -127,7 +139,7 @@ def test_settings_can_be_built_from_the_contract_fields_alone(tmp_path):
         http_timeout=120.0,
         retention_days=30,
         xhs_min_interval=6.0,
-        snapshot_interval=3600.0,
+        retention_interval=3600.0,
         host="0.0.0.0",
         port=17496,
         commit=None,

@@ -57,6 +57,7 @@ class LLMClient:
         messages: list[dict],
         temperature: float = 0.2,
         max_tokens: int | None = None,
+        purpose: str = "摘要",
     ) -> str:
         payload: dict = {
             "model": self.model,
@@ -77,12 +78,12 @@ class LLMClient:
         if response.status_code in (401, 403):
             raise LLMError(
                 "MODEL_UNAUTHORIZED",
-                "opencode go 不认这个 API key，请检查 HOME_OPENCODE_API_KEY",
+                "opencode go 不认这个 API key，请检查 BREW_OPENCODE_API_KEY",
             )
         if response.status_code >= 400:
             raise LLMError(
                 "MODEL_UPSTREAM_ERROR",
-                f"opencode go 模型接口返回 {response.status_code}，没有生成摘要",
+                f"opencode go 模型接口返回 {response.status_code}，{purpose}失败",
             )
 
         try:
@@ -90,7 +91,7 @@ class LLMClient:
         except ValueError as exc:
             raise LLMError(
                 "MODEL_BAD_RESPONSE",
-                "opencode go 返回的内容不是 JSON，没有生成摘要",
+                f"opencode go 返回的内容不是 JSON，{purpose}失败",
             ) from exc
 
         try:
@@ -98,13 +99,13 @@ class LLMClient:
         except (KeyError, IndexError, TypeError) as exc:
             raise LLMError(
                 "MODEL_BAD_RESPONSE",
-                "opencode go 的模型响应格式看不懂（接口可能改了），没有生成摘要",
+                f"opencode go 的模型响应格式看不懂（接口可能改了），{purpose}失败",
             ) from exc
 
         if not isinstance(content, str) or not content.strip():
             raise LLMError(
                 "MODEL_BAD_RESPONSE",
-                "opencode go 的模型响应格式看不懂（接口可能改了），没有生成摘要",
+                f"opencode go 的模型响应格式看不懂（接口可能改了），{purpose}失败",
             )
         return content
 
@@ -130,5 +131,8 @@ class LLMClient:
             }
         )
         return await self.complete(
-            messages, temperature=temperature, max_tokens=max_tokens
+            messages,
+            temperature=temperature,
+            max_tokens=max_tokens,
+            purpose="读图",
         )

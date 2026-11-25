@@ -48,7 +48,7 @@ class Settings:
     http_timeout: float
     retention_days: int
     xhs_min_interval: float
-    snapshot_interval: float
+    retention_interval: float
     host: str
     port: int
     commit: str | None
@@ -98,7 +98,7 @@ class Settings:
             http_timeout=float(get("BREW_HTTP_TIMEOUT") or "120"),
             retention_days=int(get("BREW_RETENTION_DAYS") or "30"),
             xhs_min_interval=float(get("BREW_XHS_MIN_INTERVAL") or "6.0"),
-            snapshot_interval=float(get("BREW_RETENTION_INTERVAL") or "3600"),
+            retention_interval=float(get("BREW_RETENTION_INTERVAL") or "3600"),
             host=get("BREW_HOST") or "0.0.0.0",
             port=int(get("BREW_PORT") or "17496"),
             commit=commit or None,
@@ -121,7 +121,7 @@ class Settings:
             http_timeout=120.0,
             retention_days=30,
             xhs_min_interval=6.0,
-            snapshot_interval=3600.0,
+            retention_interval=3600.0,
             host="0.0.0.0",
             port=17496,
             commit=None,

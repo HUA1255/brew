@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import datetime, timedelta, timezone
 
 from helpers import AUTH, TOKEN, material, submit, wait_for, wait_terminal
 
 VERSION = "0.1.0"
+T0 = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
 
 def test_health_requires_bearer_token(start):
@@ -75,6 +77,41 @@ def test_health_returns_200_when_model_is_unreachable(start, fake_model):
     body = response.json()
     assert body["online"] is True
     assert body["model"]["text"]["reachable"] is False
+
+
+def test_health_probe_is_cached_for_thirty_seconds(start, fake_model):
+    now = [T0]
+    with start(clock=lambda: now[0]) as client:
+        first = client.get("/v1/health", headers=AUTH)
+        second = client.get("/v1/health", headers=AUTH)
+
+        assert first.status_code == 200
+        assert second.json()["model"]["text"]["reachable"] is True
+        assert len(fake_model.probe_requests) == 1
+
+        now[0] = T0 + timedelta(seconds=31)
+        third = client.get("/v1/health", headers=AUTH)
+
+    assert third.status_code == 200
+    assert third.json()["model"]["text"]["reachable"] is True
+    assert len(fake_model.probe_requests) == 2
+
+
+def test_health_probe_failure_is_cached_too(start, fake_model):
+    fake_model.probe_mode = "500"
+    now = [T0]
+    with start(clock=lambda: now[0]) as client:
+        first = client.get("/v1/health", headers=AUTH)
+        second = client.get("/v1/health", headers=AUTH)
+
+        assert first.json()["model"]["text"]["reachable"] is False
+        assert second.json()["model"]["text"]["reachable"] is False
+        assert len(fake_model.probe_requests) == 1
+
+        now[0] = T0 + timedelta(seconds=31)
+        client.get("/v1/health", headers=AUTH)
+
+    assert len(fake_model.probe_requests) == 2
 
 
 def test_health_reports_commit_and_uploaded_cookie(start, settings):

@@ -40,6 +40,15 @@ COLLECT_STAGE = "resolve"
 DOWNLOAD_STAGE = "download"
 READ_STAGE = "read"
 
+# Maps a job kind to the Worker method that runs it. Keeping the mapping here
+# (checked against jobs.JOB_KINDS by the tests) means a new kind needs one
+# entry instead of another if/elif arm.
+JOB_KIND_HANDLERS = {
+    "summary": "_process_summary",
+    "collect": "_process_collect",
+    "read_images": "_process_read_images",
+}
+
 # A worker stuck in a model call must not stall shutdown forever. After this
 # grace period the store is closed, and its write guards keep the abandoned
 # worker from publishing a terminal state.
@@ -143,33 +152,35 @@ class Worker:
         if job is None or job.status != "queued":
             return
 
-        if job.kind == "summary":
-            self._process_summary(job)
-        elif job.kind == "collect":
-            self._process_collect(job)
-        elif job.kind == "read_images":
-            self._process_read_images(job)
-        else:
+        handler_name = JOB_KIND_HANDLERS.get(job.kind)
+        if handler_name is None:
             self._store.fail(
                 job_id, f"不支持的任务类型：{job.kind}", "UNSUPPORTED_KIND"
             )
+            return
+        getattr(self, handler_name)(job)
 
-    def _process_summary(self, job) -> None:
+    def _execute(
+        self,
+        job,
+        *,
+        initial_stage: str,
+        initial_progress: float,
+        run,
+    ) -> None:
+        """Run one job through its lifecycle: mark running, fail or complete."""
         job_id = job.id
-        explicit_type = job.request.get("type")
-        if explicit_type:
-            initial_stage, initial_progress = SUMMARIZE_STAGE, 0.6
-        else:
-            initial_stage, initial_progress = CLASSIFY_STAGE, 0.2
         if not self._store.mark_running(job_id, initial_stage, initial_progress):
             return
 
         with self._lock:
             self._current_job_id = job_id
         try:
-            result = asyncio.run(self._run_summary(job))
-        except LLMError as exc:
-            logger.warning("job %s failed: %s %s", job_id, exc.error_code, exc.detail)
+            result = asyncio.run(run(job))
+        except (LLMError, ApiError) as exc:
+            logger.warning(
+                "job %s failed: %s %s", job_id, exc.error_code, exc.detail
+            )
             self._store.fail(job_id, exc.detail, exc.error_code)
         except Exception as exc:
             logger.exception("job %s crashed", job_id)
@@ -179,6 +190,19 @@ class Worker:
         finally:
             with self._lock:
                 self._current_job_id = None
+
+    def _process_summary(self, job) -> None:
+        explicit_type = job.request.get("type")
+        if explicit_type:
+            initial_stage, initial_progress = SUMMARIZE_STAGE, 0.6
+        else:
+            initial_stage, initial_progress = CLASSIFY_STAGE, 0.2
+        self._execute(
+            job,
+            initial_stage=initial_stage,
+            initial_progress=initial_progress,
+            run=self._run_summary,
+        )
 
     async def _run_summary(self, job) -> dict:
         request = job.request
@@ -232,25 +256,12 @@ class Worker:
         return {"type": summary_type, "markdown": markdown}
 
     def _process_collect(self, job) -> None:
-        job_id = job.id
-        if not self._store.mark_running(job_id, COLLECT_STAGE, 0.2):
-            return
-
-        with self._lock:
-            self._current_job_id = job_id
-        try:
-            result = asyncio.run(self._run_collect(job))
-        except ApiError as exc:
-            logger.warning("job %s failed: %s %s", job_id, exc.error_code, exc.detail)
-            self._store.fail(job_id, exc.detail, exc.error_code)
-        except Exception as exc:
-            logger.exception("job %s crashed", job_id)
-            self._store.fail(job_id, f"任务执行失败：{exc}", "TASK_FAILED")
-        else:
-            self._store.complete(job_id, result)
-        finally:
-            with self._lock:
-                self._current_job_id = None
+        self._execute(
+            job,
+            initial_stage=COLLECT_STAGE,
+            initial_progress=0.2,
+            run=self._run_collect,
+        )
 
     def _job_is_running(self, job_id: str) -> bool:
         current = self._store.get(job_id)
@@ -273,27 +284,12 @@ class Worker:
         )
 
     def _process_read_images(self, job) -> None:
-        job_id = job.id
-        if not self._store.mark_running(job_id, READ_STAGE, 0.2):
-            return
-
-        with self._lock:
-            self._current_job_id = job_id
-        try:
-            result = asyncio.run(self._run_read_images(job))
-        except (LLMError, ApiError) as exc:
-            logger.warning(
-                "job %s failed: %s %s", job_id, exc.error_code, exc.detail
-            )
-            self._store.fail(job_id, exc.detail, exc.error_code)
-        except Exception as exc:
-            logger.exception("job %s crashed", job_id)
-            self._store.fail(job_id, f"任务执行失败：{exc}", "TASK_FAILED")
-        else:
-            self._store.complete(job_id, result)
-        finally:
-            with self._lock:
-                self._current_job_id = None
+        self._execute(
+            job,
+            initial_stage=READ_STAGE,
+            initial_progress=0.2,
+            run=self._run_read_images,
+        )
 
     async def _run_read_images(self, job) -> dict:
         if self._file_store is None:

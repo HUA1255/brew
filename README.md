@@ -2,7 +2,7 @@
 
 家里的内容节点：解析链接、采集图文、读图与摘要（见 beebox ADR-0014）。Brew 在局域网里跑 HTTP 服务，替 home 做抓取、读图和模型调用，只返回结构化 JSON。
 
-当前版本（v1）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，`kind="summary"` 任务（自动判断类型或指定类型、多份材料、可选背景、兜底、模型错误码），同步的 `POST /v1/resolve`（解析小红书图文/视频链接），`kind="collect"` 采集任务（下载原图与实况视频、文件接口、保留期清理），`kind="read_images"` 读图任务（云端视觉模型逐张读出图上的文字和内容），Windows 原生服务部署（WinSW + uv）。
+当前版本（v1）已完整实现：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，`kind="summary"` 摘要任务（自动判断类型或指定类型、多份材料、可选背景、兜底、模型错误码），同步的 `POST /v1/resolve`（解析小红书图文/视频链接），`kind="collect"` 采集任务（下载原图与实况视频、文件接口、保留期清理），`kind="read_images"` 读图任务（云端视觉模型逐张读出图上的文字和内容），以及 Windows 原生服务部署（WinSW + uv）。
 
 ## 环境要求
 
@@ -39,7 +39,7 @@ uv run python -m brew.server --host 0.0.0.0 --port 17496
 curl.exe -H "Authorization: Bearer <BREW_API_TOKEN>" http://127.0.0.1:17496/v1/health
 ```
 
-`/v1/health` 返回服务状态、文本模型的实时可达性（一次很小的探测）、vision 模型是否配置、队列长度和 XHS cookie 来源。任何接口都不返回 token、key、cookie 内容。`/docs`、`/redoc`、`/openapi.json` 默认关闭；契约快照在仓库根目录的 `openapi.json`。
+`/v1/health` 返回服务状态、文本模型的可达性（探测结果缓存 30 秒，成功和失败都缓存，避免轮询烧额度）、vision 模型是否配置、队列长度和 XHS cookie 来源。任何接口都不返回 token、key、cookie 内容。`/docs`、`/redoc`、`/openapi.json` 默认关闭；契约快照在仓库根目录的 `openapi.json`（每个 operation 都声明 Bearer security scheme）。
 
 ## Windows 服务部署
 
@@ -92,7 +92,7 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 5. 在 `<root>\app` 里以 `UV_PROJECT_ENVIRONMENT=<root>\venv` 运行 `uv sync --frozen`，解释器为 `<root>\venv\Scripts\python.exe`。
 6. 读取/合并 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
 7. 把 `secrets` 目录 ACL 收紧到 SYSTEM + Administrators。
-8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转），把 settings 的每个键注入为服务环境变量；从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
+8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量只注入 `BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
 9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。
 
 ### 升级
@@ -131,10 +131,10 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 | `C:\Brew\secrets\settings.env` | `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY`、模型与路径配置 | 改后重启服务 |
 | `C:\Brew\secrets\xiaohongshu-cookies.txt` | 小红书 cookie（游客自动获取或手动上传） | 每次请求按 mtime 热加载，不用重启 |
 
-- `settings.env` 是给进程用的环境配置，不是 cookie 仓库；cookie 单独放 `xiaohongshu-cookies.txt`（后续小红书 ticket 使用），避免更新 cookie 需要重启。
+- `settings.env` 是给进程用的环境配置，不是 cookie 仓库；cookie 单独放 `xiaohongshu-cookies.txt`，避免更新 cookie 需要重启。
 - 两个文件都在 `secrets` 下，ACL 只允许 SYSTEM 和 Administrators。
 - 所有凭证接口只写不读：任何 HTTP 响应、日志、错误、OpenAPI 或文件元数据都不会返回 token、模型 key、cookie 内容。`/v1/health` 最多报告 cookie 来源（`absent|guest|uploaded`）。
-- `secrets\winsw\BrewService.xml` 也含 token/key（作为服务环境变量），同样在 `secrets` 下受 ACL 保护，不要提交或复制到别处。
+- `secrets\winsw\BrewService.xml` 只含非机密路径：它把 `BREW_SETTINGS_FILE` 指向 `secrets\settings.env`，自身不含 token 或模型 key；token/key 的唯一副本在 settings 文件里。
 
 ## 环境变量
 
@@ -152,9 +152,9 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 | `BREW_SUMMARY_MODEL` | `deepseek-v4.1-flash` | 摘要/类型判断模型 |
 | `BREW_VISION_MODEL` | `qwen-vl-max` | 读图模型（网关需支持视觉） |
 | `BREW_HTTP_TIMEOUT` | `120` | 模型调用超时（秒） |
-| `BREW_RETENTION_DAYS` | `30` | 文件保留天数（后续 ticket 使用） |
+| `BREW_RETENTION_DAYS` | `30` | 采集文件保留天数 |
 | `BREW_XHS_MIN_INTERVAL` | `6.0` | 小红书页面请求之间的最小间隔（秒） |
-| `BREW_RETENTION_INTERVAL` | `3600` | 清理任务间隔（秒，后续使用） |
+| `BREW_RETENTION_INTERVAL` | `3600` | 过期文件清理任务间隔（秒）；启动时也会先清理一次 |
 | `BREW_HOST` / `BREW_PORT` | `0.0.0.0` / `17496` | 监听地址和端口（安装时由参数写入） |
 | `BREW_GIT_COMMIT` | 空 | 部署的 commit，供 health 返回（安装时写入） |
 | `BREW_LOG_DIR` | `<BREW_DATA_DIR>/../logs` | 日志目录 |
@@ -275,9 +275,9 @@ uv run python scripts/export_openapi.py
 | 400 | `UNSUPPORTED_URL` | 主页、合集、搜索等非单条笔记链接 | 否 |
 | 502 | `DOWNLOAD_NETWORK_ERROR` | 页面网络请求失败 | 是 |
 | 504 | `DOWNLOAD_TIMEOUT` | 页面请求超时 | 是 |
-| 502 | `VIDEO_LOGIN_REQUIRED` | 落到登录页或安全验证页（只请求一次，不重试） | 是 |
+| 502 | `VIDEO_LOGIN_REQUIRED` | 落到登录页或安全验证页；最多一轮游客 cookie 升级后仍被拦 | 是 |
 
-同一平台的页面请求之间至少间隔 `BREW_XHS_MIN_INTERVAL` 秒。页面抓取通过应用工厂注入的 fetcher 完成（生产使用 `curl_cffi` 的 Chrome 指纹；测试使用本地样例页面）。
+同一平台的页面请求之间至少间隔 `BREW_XHS_MIN_INTERVAL` 秒（包括游客 cookie 升级时对首页的请求）。媒体 CDN 下载最多 4 并发，不额外 sleep。验证页/登录页最多触发一轮 cookie 升级：请求首页拿游客 cookie，然后重试原链接一次；第二次仍被拦就直接返回 `VIDEO_LOGIN_REQUIRED`，绝不循环。页面抓取通过应用工厂注入的 fetcher 完成（生产使用 `curl_cffi` 的 Chrome 指纹；测试使用本地样例页面）。
 
 ## 致谢与许可
 

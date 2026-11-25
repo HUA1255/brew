@@ -108,6 +108,8 @@ def test_dry_run_prints_plan_and_creates_nothing(tmp_path: Path) -> None:
     assert "http://127.0.0.1:17496/v1/health" in output
     for key in SETTINGS_KEYS:
         assert key in output, f"dry run did not mention {key}"
+    assert "BREW_SETTINGS_FILE" in output
+    assert "Inject every settings key" not in output
     assert "nothing was changed" in output
     assert not root.exists()
 
@@ -211,6 +213,57 @@ def test_service_template_is_valid_xml_with_expected_placeholders() -> None:
         assert placeholder in text, f"template is missing {placeholder}"
     assert "roll-by-size" in text
     assert 'action="restart"' in text
+    # Secrets live only in settings.env; the XML carries its path.
+    assert "contains the Bearer token" not in text
+
+
+@requires_windows
+def test_rendered_service_xml_has_settings_path_and_no_secrets(tmp_path: Path) -> None:
+    import xml.etree.ElementTree as ElementTree
+
+    powershell = _require_powershell()
+    renderer = REPO_ROOT / "deploy" / "render-service-xml.ps1"
+    assert renderer.is_file(), "the XML renderer must be loadable without install.ps1"
+    destination = tmp_path / "BrewService.xml"
+    settings_path = r"C:\Brew\secrets\settings.env"
+
+    def ps_quote(value: str) -> str:
+        return "'" + value.replace("'", "''") + "'"
+
+    command = (
+        "$ErrorActionPreference = 'Stop'; "
+        ". " + ps_quote(str(renderer)) + "; "
+        "Write-ServiceXml "
+        + "-TemplatePath " + ps_quote(str(SERVICE_TEMPLATE))
+        + " -Destination " + ps_quote(str(destination))
+        + " -SettingsPath " + ps_quote(settings_path)
+        + " -PythonPath " + ps_quote(r"C:\Brew\venv\Scripts\python.exe")
+        + " -Arguments " + ps_quote("-m brew.server --host 0.0.0.0 --port 17496")
+        + " -WorkingDirectory " + ps_quote(r"C:\Brew\app")
+        + " -LogDirectory " + ps_quote(r"C:\Brew\logs")
+        + " -ServiceId " + ps_quote("Brew")
+        + " -DisplayName " + ps_quote("Brew")
+    )
+    result = subprocess.run(
+        [powershell, "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+    text = destination.read_text(encoding="utf-8")
+    root = ElementTree.fromstring(text)
+    env = {element.get("name"): element.get("value") for element in root.findall("env")}
+    assert env["BREW_SETTINGS_FILE"] == settings_path
+    assert env["PYTHONUTF8"] == "1"
+    assert env["PYTHONIOENCODING"] == "utf-8"
+    assert "BREW_API_TOKEN" not in env
+    assert "BREW_OPENCODE_API_KEY" not in env
+    assert '<env name="BREW_API_TOKEN"' not in text
+    assert '<env name="BREW_OPENCODE_API_KEY"' not in text
 
 
 @requires_windows

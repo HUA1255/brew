@@ -2,7 +2,35 @@
 
 from __future__ import annotations
 
+import pytest
+
+from brew.jobs import is_retryable_error
 from helpers import AUTH
+
+
+@pytest.mark.parametrize("code", ["FILE_NOT_FOUND", "JOB_NOT_FOUND"])
+def test_missing_entities_are_not_retryable(code):
+    assert is_retryable_error(code) is False
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "MODEL_UNREACHABLE",
+        "MODEL_UNAUTHORIZED",
+        "MODEL_UPSTREAM_ERROR",
+        "MODEL_BAD_RESPONSE",
+    ],
+)
+def test_model_errors_remain_retryable(code):
+    assert is_retryable_error(code) is True
+
+
+def test_worker_covers_every_supported_job_kind():
+    from brew.jobs import JOB_KINDS
+    from brew.worker import JOB_KIND_HANDLERS
+
+    assert set(JOB_KIND_HANDLERS) == set(JOB_KINDS)
 
 
 def test_unknown_route_is_404_not_found(start):

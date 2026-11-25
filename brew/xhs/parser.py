@@ -23,7 +23,12 @@ from typing import Any
 
 from lxml.etree import HTML, ParserError
 
-from brew.xhs.media import image_urls, live_photo_urls, select_video_url
+from brew.xhs.media import (
+    deep_get,
+    image_urls,
+    live_photo_urls,
+    select_video_url,
+)
 
 __all__ = [
     "ParsedNote",
@@ -111,12 +116,11 @@ def _scan_balanced_paren(text: str, start: int) -> int:
     return -1
 
 
-def _replace_collections(text: str) -> str:
-    """Strip ``new Set(...)`` / ``new Map(...)`` wrappers, keeping the array.
+def _walk_outside_strings(text: str, transform) -> str:
+    """Copy string literals verbatim; let ``transform`` rewrite other spans.
 
-    A character scanner (rather than a backtracking regex) keeps strings and
-    nested brackets intact, so a ``]`` inside a description cannot truncate
-    the state.
+    ``transform(text, index)`` returns ``(next_index, replacement)``;
+    ``replacement=None`` keeps ``text[index:next_index]`` unchanged.
     """
     output: list[str] = []
     index = 0
@@ -128,44 +132,48 @@ def _replace_collections(text: str) -> str:
             output.append(text[index:end])
             index = end
             continue
-        match = _COLLECTION.match(text, index)
-        if match and (
-            index == 0 or not (text[index - 1].isalnum() or text[index - 1] in "_$")
-        ):
-            open_paren = match.end() - 1
-            close_paren = _scan_balanced_paren(text, open_paren)
-            if close_paren != -1:
-                inner = text[open_paren + 1 : close_paren].strip()
-                if inner.startswith("[") and inner.endswith("]"):
-                    output.append(_replace_collections(inner))
-                    index = close_paren + 1
-                    continue
-        output.append(character)
-        index += 1
+        end, replacement = transform(text, index)
+        output.append(text[index:end] if replacement is None else replacement)
+        index = end
     return "".join(output)
+
+
+def _collection_step(text: str, index: int) -> tuple[int, str | None]:
+    match = _COLLECTION.match(text, index)
+    if match and (
+        index == 0 or not (text[index - 1].isalnum() or text[index - 1] in "_$")
+    ):
+        open_paren = match.end() - 1
+        close_paren = _scan_balanced_paren(text, open_paren)
+        if close_paren != -1:
+            inner = text[open_paren + 1 : close_paren].strip()
+            if inner.startswith("[") and inner.endswith("]"):
+                return close_paren + 1, _replace_collections(inner)
+    return index + 1, None
+
+
+def _replace_collections(text: str) -> str:
+    """Strip ``new Set(...)`` / ``new Map(...)`` wrappers, keeping the array.
+
+    A character scanner (rather than a backtracking regex) keeps strings and
+    nested brackets intact, so a ``]`` inside a description cannot truncate
+    the state.
+    """
+    return _walk_outside_strings(text, _collection_step)
+
+
+def _trailing_comma_step(text: str, index: int) -> tuple[int, str | None]:
+    if text[index] == ",":
+        lookahead = index + 1
+        while lookahead < len(text) and text[lookahead] in " \t\r\n":
+            lookahead += 1
+        if lookahead < len(text) and text[lookahead] in "]}":
+            return index + 1, ""
+    return index + 1, None
 
 
 def _strip_trailing_commas(text: str) -> str:
-    output: list[str] = []
-    index = 0
-    length = len(text)
-    while index < length:
-        character = text[index]
-        if character == '"':
-            end = _scan_string_end(text, index)
-            output.append(text[index:end])
-            index = end
-            continue
-        if character == ",":
-            lookahead = index + 1
-            while lookahead < length and text[lookahead] in " \t\r\n":
-                lookahead += 1
-            if lookahead < length and text[lookahead] in "]}":
-                index += 1
-                continue
-        output.append(character)
-        index += 1
-    return "".join(output)
+    return _walk_outside_strings(text, _trailing_comma_step)
 
 
 def clean_initial_state(text: str) -> dict:
@@ -217,40 +225,12 @@ def html_looks_like_login(html: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _deep_get(data: Any, keys: tuple[str, ...]) -> Any:
-    current = data
-    for key in keys:
-        if key == "[-1]":
-            current = _last_map_value(current)
-        elif isinstance(current, dict):
-            current = current.get(key)
-        else:
-            return None
-        if current is None:
-            return None
-    return current
-
-
-def _last_map_value(container: Any) -> Any:
-    if isinstance(container, dict):
-        values = list(container.values())
-        return values[-1] if values else None
-    if isinstance(container, list):
-        if not container:
-            return None
-        last = container[-1]
-        if isinstance(last, list) and len(last) == 2:
-            return last[1]
-        return last
-    return None
-
-
 def _note_from_state(state: dict) -> dict | None:
-    phone_note = _deep_get(state, ("noteData", "data", "noteData"))
+    phone_note = deep_get(state, ("noteData", "data", "noteData"))
     if isinstance(phone_note, dict) and phone_note.get("noteId"):
         return phone_note
 
-    detail_map = _deep_get(state, ("note", "noteDetailMap"))
+    detail_map = deep_get(state, ("note", "noteDetailMap"))
     note = None
     if isinstance(detail_map, dict):
         for value in reversed(list(detail_map.values())):

@@ -69,7 +69,7 @@ def create_app(
             retention_loop(
                 file_store,
                 settings.retention_days,
-                settings.snapshot_interval,
+                settings.retention_interval,
                 resolved_clock,
             )
         )
@@ -100,6 +100,7 @@ def create_app(
     app.state.llm_session_id = resolved_session_id
     app.state.fetcher = fetcher
     app.state.clock = resolved_clock
+    app.state.health_probe_cache = {}
     app.state.xhs_limiter = PageRateLimiter(settings.xhs_min_interval)
     app.state.cookie_store = CookieStore(settings.cookie_file)
 

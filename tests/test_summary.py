@@ -8,6 +8,24 @@ from helpers import AUTH, material, submit, wait_terminal
 
 TRANSCRIPT = "说话人 1：今天把录音分页做完了。\n说话人 2：下周继续。"
 
+_OMIT = object()
+
+
+def post_summary(
+    client,
+    materials: list[dict],
+    *,
+    job_type: str | None = None,
+    background=_OMIT,
+):
+    payload: dict = {"kind": "summary", "materials": materials}
+    if job_type is not None:
+        payload["type"] = job_type
+    if background is not _OMIT:
+        payload["background"] = background
+    return client.post("/v1/jobs", headers=AUTH, json=payload)
+
+
 # Expected prompt text copied from home-summary-prior-art.md §2, independent
 # from the implementation module.
 CLASSIFY = (
@@ -189,6 +207,7 @@ def test_multiple_materials_and_background_appear_in_order(start, fake_model):
             background=background,
         ).json()["id"]
         wait_terminal(client, job_id)
+        result = client.get(f"/v1/jobs/{job_id}/result", headers=AUTH).json()
 
     expected = (
         f"{MEETING}\n\n"
@@ -198,6 +217,85 @@ def test_multiple_materials_and_background_appear_in_order(start, fake_model):
         "图上文字：\n图上三"
     )
     assert fake_model.summary_prompts == [expected]
+    assert result["result"]["type"] == "会议"
+
+
+def test_video_type_uses_verbatim_three_section_prompt_and_result(start, fake_model):
+    fake_model.type_reply = '{"type": "会议"}'
+    fake_model.summary_reply = (
+        "## 一句话概括\n\n视频讲了怎么做一道菜。\n\n"
+        "## 要点\n\n- 先热锅。\n- 再下料。\n\n"
+        "## 可以怎么写\n\n从「火候」切入。"
+    )
+    with start() as client:
+        job_id = submit(
+            client,
+            [material("transcript", TRANSCRIPT)],
+            job_type="视频",
+        ).json()["id"]
+        wait_terminal(client, job_id)
+        result = client.get(f"/v1/jobs/{job_id}/result", headers=AUTH).json()
+
+    assert result["result"]["type"] == "视频"
+    assert result["result"]["markdown"] == fake_model.summary_reply
+    assert fake_model.classify_prompts == []
+    prompt = fake_model.summary_prompts[0]
+    assert prompt == expected_prompt("视频")
+    assert prompt.index("## 一句话概括") < prompt.index("## 要点")
+    assert prompt.index("## 要点") < prompt.index("## 可以怎么写")
+
+
+def test_video_transcript_text_and_ocr_plus_background_in_one_prompt(start, fake_model):
+    materials = [
+        material("transcript", "视频转写内容"),
+        material("text", "笔记正文内容"),
+        material("ocr", "图片上的文字"),
+    ]
+    background = {"title": "一道菜", "author": "厨师"}
+    with start() as client:
+        job_id = post_summary(
+            client, materials, job_type="视频", background=background
+        ).json()["id"]
+        wait_terminal(client, job_id)
+        result = client.get(f"/v1/jobs/{job_id}/result", headers=AUTH).json()
+
+    expected = (
+        f"{VIDEO}\n\n"
+        "标题：一道菜\n作者：厨师\n\n"
+        "转写稿：\n视频转写内容\n\n"
+        "正文：\n笔记正文内容\n\n"
+        "图上文字：\n图片上的文字"
+    )
+    assert fake_model.classify_prompts == []
+    assert fake_model.summary_prompts == [expected]
+    assert result["result"]["type"] == "视频"
+    assert result["result"]["markdown"] == fake_model.summary_reply
+
+
+@pytest.mark.parametrize(
+    "background",
+    [
+        _OMIT,
+        None,
+        {},
+        {"title": None},
+        {"author": None},
+        {"title": None, "author": None},
+    ],
+)
+def test_background_absent_or_empty_adds_no_block(start, fake_model, background):
+    with start() as client:
+        job_id = post_summary(
+            client,
+            [material("transcript", TRANSCRIPT)],
+            job_type="口述灵感",
+            background=background,
+        ).json()["id"]
+        wait_terminal(client, job_id)
+
+    assert fake_model.summary_prompts == [expected_prompt("口述灵感")]
+    assert "标题：" not in fake_model.summary_prompts[0]
+    assert "作者：" not in fake_model.summary_prompts[0]
 
 
 def test_auto_detection_uses_all_materials(start, fake_model):

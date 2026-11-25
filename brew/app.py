@@ -21,6 +21,7 @@ from brew.retention import cleanup_once, retention_loop
 from brew.store import FileStore, JobStore
 from brew.worker import Worker
 from brew.xhs.client import PageRateLimiter
+from brew.xhs.cookies import CookieStore
 
 
 def create_app(
@@ -56,6 +57,7 @@ def create_app(
             file_store=file_store,
             fetcher=app.state.fetcher,
             limiter=app.state.xhs_limiter,
+            cookie_store=app.state.cookie_store,
             clock=resolved_clock,
         )
         app.state.store = store
@@ -99,6 +101,7 @@ def create_app(
     app.state.fetcher = fetcher
     app.state.clock = resolved_clock
     app.state.xhs_limiter = PageRateLimiter(settings.xhs_min_interval)
+    app.state.cookie_store = CookieStore(settings.cookie_file)
 
     register_exception_handlers(app)
     app.add_middleware(BearerAuthMiddleware, token=settings.api_token)

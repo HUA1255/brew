@@ -129,6 +129,7 @@ async def collect_note(
     data_dir: Path,
     file_store: FileStore,
     clock: Callable[[], datetime],
+    cookie_store=None,
     is_active: Callable[[], bool] | None = None,
     on_parsed: Callable[[], None] | None = None,
 ) -> dict:
@@ -136,7 +137,9 @@ async def collect_note(
     staging = staging_dir(data_dir, job_id)
     reset_staging(staging)
 
-    canonical_url, note = await resolve_note(fetcher, limiter, raw_url)
+    canonical_url, note = await resolve_note(
+        fetcher, limiter, raw_url, cookie_store=cookie_store
+    )
     if on_parsed is not None:
         on_parsed()
 

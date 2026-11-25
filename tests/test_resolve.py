@@ -321,7 +321,9 @@ def test_short_link_to_collection_is_unsupported_after_one_request(
     assert len(fake_fetcher.page_calls) == 1
 
 
-def test_login_page_returns_video_login_required(start, fake_fetcher):
+def test_login_page_returns_video_login_required_when_no_guest_cookie(
+    start, fake_fetcher
+):
     login_url = (
         "https://www.xiaohongshu.com/website-login"
         "?redirectPath=%2Fexplore%2F68a1b2c3d4e5f60718293a4b"
@@ -329,16 +331,28 @@ def test_login_page_returns_video_login_required(start, fake_fetcher):
     fake_fetcher.add_page(
         IMAGE_URL, sample("login.html"), final_url=login_url
     )
+    fake_fetcher.add_page("https://www.xiaohongshu.com/", "<html></html>")
 
     with start() as client:
         response = resolve(client, IMAGE_URL)
 
     assert_error(response, 502, "VIDEO_LOGIN_REQUIRED")
-    assert len(fake_fetcher.page_calls) == 1
+    assert [call["url"] for call in fake_fetcher.page_calls] == [
+        IMAGE_URL,
+        "https://www.xiaohongshu.com/",
+    ]
 
 
-def test_verification_page_fails_after_a_single_request(start, fake_fetcher):
+def test_verification_page_only_upgrades_once(start, fake_fetcher):
     fake_fetcher.add_page(
+        IMAGE_URL, sample("verify.html"), final_url=IMAGE_URL
+    )
+    fake_fetcher.add_page(
+        "https://www.xiaohongshu.com/",
+        "<html></html>",
+        set_cookie={"a1": "guest-a1", "web_session": "guest-session"},
+    )
+    fake_fetcher.add_next_page(
         IMAGE_URL, sample("verify.html"), final_url=IMAGE_URL
     )
 
@@ -346,7 +360,11 @@ def test_verification_page_fails_after_a_single_request(start, fake_fetcher):
         response = resolve(client, IMAGE_URL)
 
     assert_error(response, 502, "VIDEO_LOGIN_REQUIRED")
-    assert len(fake_fetcher.page_calls) == 1
+    assert [call["url"] for call in fake_fetcher.page_calls] == [
+        IMAGE_URL,
+        "https://www.xiaohongshu.com/",
+        IMAGE_URL,
+    ]
 
 
 @pytest.mark.parametrize(

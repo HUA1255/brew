@@ -15,6 +15,7 @@ ROUTES = [
     ("POST", f"/v1/jobs/{UNKNOWN_JOB_ID}/cancel"),
     ("POST", f"/v1/jobs/{UNKNOWN_JOB_ID}/retry"),
     ("DELETE", f"/v1/jobs/{UNKNOWN_JOB_ID}"),
+    ("PUT", "/v1/xiaohongshu/cookies"),
     ("GET", f"/v1/jobs/{UNKNOWN_JOB_ID}/files"),
     ("GET", f"/v1/jobs/{UNKNOWN_JOB_ID}/files/{UNKNOWN_JOB_ID}/content"),
     ("DELETE", f"/v1/jobs/{UNKNOWN_JOB_ID}/files/{UNKNOWN_JOB_ID}"),

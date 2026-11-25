@@ -44,7 +44,7 @@ async def resolve(payload: ResolveRequest, request: Request) -> ResolveResponse:
         request.app.state.fetcher,
         limiter,
         payload.url,
-        cookie=None,
+        cookie_store=request.app.state.cookie_store,
     )
     return ResolveResponse(
         platform="xiaohongshu",

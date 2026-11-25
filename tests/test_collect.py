@@ -439,6 +439,7 @@ def test_collect_login_page_fails_retryably_with_login_required(
         f"?redirectPath=%2Fexplore%2F{IMAGE_ID}"
     )
     fake_fetcher.add_page(IMAGE_URL, sample("login.html"), final_url=login_url)
+    fake_fetcher.add_page("https://www.xiaohongshu.com/", "<html></html>")
 
     with start() as client:
         job_id = submit_collect(client, IMAGE_URL).json()["id"]
@@ -449,6 +450,10 @@ def test_collect_login_page_fails_retryably_with_login_required(
         assert failed["retryable"] is True
 
     assert fake_fetcher.byte_calls == []
+    assert [call["url"] for call in fake_fetcher.page_calls] == [
+        IMAGE_URL,
+        "https://www.xiaohongshu.com/",
+    ]
 
 
 @pytest.mark.parametrize(

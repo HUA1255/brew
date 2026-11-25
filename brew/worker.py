@@ -48,6 +48,7 @@ class Worker:
         file_store: FileStore | None = None,
         fetcher=None,
         limiter=None,
+        cookie_store=None,
         clock=None,
     ):
         self._store = store
@@ -57,6 +58,7 @@ class Worker:
         self._file_store = file_store
         self._fetcher = fetcher
         self._limiter = limiter
+        self._cookie_store = cookie_store
         self._clock = clock or utc_now_datetime
         self._queue: queue.Queue[str | None] = queue.Queue()
         self._queue_lock = threading.Lock()
@@ -254,6 +256,7 @@ class Worker:
             data_dir=self._settings.data_dir,
             file_store=self._file_store,
             clock=self._clock,
+            cookie_store=self._cookie_store,
             is_active=lambda: self._job_is_running(job.id),
             on_parsed=lambda: self._store.advance(job.id, DOWNLOAD_STAGE, 0.5),
         )

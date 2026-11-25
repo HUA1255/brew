@@ -138,6 +138,9 @@ class CurlCffiFetcher:
             "timeout": self._settings.http_timeout,
             "verify": False,
             "allow_redirects": True,
+            # Cookies are supplied explicitly per request; never persist the
+            # homepage's Set-Cookie into the shared session jar.
+            "discard_cookies": True,
         }
         cookies = cookie_header_to_dict(cookie)
         if cookies:
@@ -152,6 +155,9 @@ class CurlCffiFetcher:
     async def fetch(self, url: str, *, cookie: str | None = None) -> FetchResponse:
         response = await self._request(url, cookie)
         try:
+            # curl_cffi fills ``response.cookies`` from this response's
+            # ``Set-Cookie`` headers (not from the session jar). Anonymous
+            # homepage requests use it to learn ``a1`` / ``web_session``.
             cookies = response.cookies.get_dict()
         except Exception:
             cookies = {}

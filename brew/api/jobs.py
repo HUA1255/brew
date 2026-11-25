@@ -13,7 +13,7 @@ from brew.store import JobStore
 
 router = APIRouter()
 
-SummaryType = Literal["会议", "口述灵感", "课程讲座", "视频"]
+SummaryType = Literal["会议", "口述灵感", "课程讲座", "视频", "图文"]
 MaterialKind = Literal["transcript", "text", "ocr"]
 JobStatus = Literal["queued", "running", "succeeded", "failed", "cancelled"]
 

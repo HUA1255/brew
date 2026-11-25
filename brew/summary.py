@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import json
 
-TYPES = ("会议", "口述灵感", "课程讲座", "视频")
+TYPES = ("会议", "口述灵感", "课程讲座", "视频", "图文")
+CLASSIFY_TYPES = ("会议", "口述灵感", "课程讲座")
 VIDEO_TYPE = "视频"
 FALLBACK_TYPE = "会议"
 FALLBACK_NOTE = "> 类型未能识别，已按「会议」整理。\n\n"
@@ -58,6 +59,15 @@ SUMMARY_PROMPTS = {
         "## 可以怎么写\n"
         "把视频内容整理成写作素材：可能的切入角度、可以用的例子和观点，不要替我下结论。"
     ),
+    "图文": (
+        "你在整理一篇图文笔记（正文与图片文字）。请用 Markdown 输出三节：\n"
+        "## 一句话概括\n"
+        "这篇笔记讲了什么。\n"
+        "## 要点\n"
+        "3-8 条，按原文顺序，保留作者的表述和例子，不要扩写。\n"
+        "## 可以怎么写\n"
+        "把内容整理成写作素材：可能的切入角度、可以用的例子和观点，不要替我下结论。"
+    ),
 }
 
 MATERIAL_LABELS = {
@@ -85,7 +95,11 @@ def parse_type(text: str) -> str | None:
         except ValueError:
             continue
         value = data.get("type") if isinstance(data, dict) else None
-        return value.strip() if isinstance(value, str) and value.strip() in TYPES else None
+        return (
+            value.strip()
+            if isinstance(value, str) and value.strip() in CLASSIFY_TYPES
+            else None
+        )
     return None
 
 

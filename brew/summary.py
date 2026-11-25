@@ -1,7 +1,8 @@
 """Summary prompts, type detection and prompt assembly.
 
-The prompt strings are ported verbatim from home (see
-``home-summary-prior-art.md`` §2); keep the exact Chinese text and whitespace.
+The prompt strings are migrated verbatim from home's summarizer at
+``F:\\ZcodeProjects\\DSHdesktop\\home\\src\\home_service\\summarizer.py``
+(commit ``0c85130``); the tests assert the exact Chinese text.
 """
 
 from __future__ import annotations

@@ -111,3 +111,25 @@ def test_for_openapi_does_not_read_the_environment(monkeypatch):
     assert settings.opencode_api_key
     assert settings.data_dir == Path("data")
     assert settings.port == 17496
+
+
+def test_settings_can_be_built_from_the_contract_fields_alone(tmp_path):
+    settings = Settings(
+        api_token="tok",
+        data_dir=tmp_path / "data",
+        secrets_dir=tmp_path / "secrets",
+        db_path=tmp_path / "data" / "brew.db",
+        cookie_file=tmp_path / "secrets" / "cookies.txt",
+        opencode_base="https://opencode.ai",
+        opencode_api_key="key",
+        summary_model="deepseek-v4.1-flash",
+        vision_model="qwen-vl-max",
+        http_timeout=120.0,
+        retention_days=30,
+        xhs_min_interval=6.0,
+        snapshot_interval=3600.0,
+        host="0.0.0.0",
+        port=17496,
+        commit=None,
+    )
+    assert settings.log_dir is None

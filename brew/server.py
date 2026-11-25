@@ -18,12 +18,12 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     settings = Settings.from_env()
-    setup_logging(settings.log_dir)
+    setup_logging(settings.log_dir or (settings.data_dir.parent / "logs"))
     app = create_app(settings)
     uvicorn.run(
         app,
-        host=args.host or settings.host,
-        port=args.port or settings.port,
+        host=args.host if args.host is not None else settings.host,
+        port=args.port if args.port is not None else settings.port,
         log_config=None,
     )
 

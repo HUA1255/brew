@@ -52,7 +52,7 @@ class Settings:
     host: str
     port: int
     commit: str | None
-    log_dir: Path
+    log_dir: Path | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":

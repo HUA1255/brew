@@ -1,0 +1,2 @@
+# The committed OpenAPI snapshot must stay UTF-8 with LF line endings.
+openapi.json text eol=lf

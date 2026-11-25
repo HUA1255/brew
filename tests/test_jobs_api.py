@@ -236,7 +236,7 @@ def test_unknown_material_kind_is_422(start):
     _assert_invalid_request(response)
 
 
-@pytest.mark.parametrize("job_type", ["播客", "", "video", "图文", 123])
+@pytest.mark.parametrize("job_type", ["播客", "", "video", "随笔", 123])
 def test_invalid_summary_type_is_422_and_creates_no_job(start, fake_model, job_type):
     with start() as client:
         response = submit(

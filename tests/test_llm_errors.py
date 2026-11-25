@@ -97,6 +97,28 @@ def test_explicit_type_never_calls_a_failing_classifier(start, fake_model):
     assert len(fake_model.summary_prompts) == 1
 
 
+def test_unauthorized_detail_points_at_the_brew_settings_key(start, fake_model):
+    fake_model.mode = "401"
+    with start() as client:
+        job_id = submit(client, [material("transcript", TRANSCRIPT)]).json()["id"]
+        job = wait_terminal(client, job_id)
+
+    assert job["error_code"] == "MODEL_UNAUTHORIZED"
+    assert "BREW_OPENCODE_API_KEY" in job["error"]
+    assert "HOME_OPENCODE_API_KEY" not in job["error"]
+
+
+@pytest.mark.parametrize("mode", ["500", "non_json", "bad_shape", "blank"])
+def test_summary_failure_detail_names_the_summary_purpose(start, fake_model, mode):
+    fake_model.mode = mode
+    with start() as client:
+        job_id = submit(client, [material("transcript", TRANSCRIPT)]).json()["id"]
+        job = wait_terminal(client, job_id)
+
+    assert job["status"] == "failed"
+    assert "摘要失败" in job["error"]
+
+
 def test_malformed_2xx_summary_is_bad_response_not_internal_error(start, fake_model):
     fake_model.summary_mode = "bad_shape"
     with start() as client:

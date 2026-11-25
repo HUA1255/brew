@@ -22,7 +22,8 @@ STAGES = (
     "cancelled",
 )
 
-SUPPORTED_KINDS = ("summary", "collect", "read_images")
+JOB_KINDS = ("summary", "collect", "read_images")
+SUPPORTED_KINDS = JOB_KINDS
 
 NON_RETRYABLE_ERROR_CODES = frozenset(
     {
@@ -33,6 +34,8 @@ NON_RETRYABLE_ERROR_CODES = frozenset(
         "UNSUPPORTED_KIND",
         "INVALID_REQUEST",
         "TASK_CANCELLED",
+        "FILE_NOT_FOUND",
+        "JOB_NOT_FOUND",
     }
 )
 

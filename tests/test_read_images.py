@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import time
 from dataclasses import replace
 from pathlib import Path
 
@@ -351,6 +352,52 @@ def test_malformed_vision_json_is_bad_response(
     assert job["status"] == "failed"
     assert job["error_code"] == "MODEL_BAD_RESPONSE"
     assert job["retryable"] is True
+
+
+def test_vision_failure_detail_names_the_read_image_purpose(
+    start, fake_fetcher, fake_model
+):
+    with start() as client:
+        collect, _ = collect_images(client, fake_fetcher)
+        fake_model.vision_mode = "500"
+        job_id = submit_read(client, collect["id"]).json()["id"]
+        job = wait_terminal(client, job_id)
+
+    assert job["error_code"] == "MODEL_UPSTREAM_ERROR"
+    assert "读图失败" in job["error"]
+    assert "摘要失败" not in job["error"]
+
+
+def test_missing_image_file_fails_job_non_retryable(
+    start, fake_fetcher, fake_model
+):
+    fake_model.gate.clear()
+    with start() as client:
+        collect, files = collect_images(client, fake_fetcher)
+        job_id = submit_read(client, collect["id"]).json()["id"]
+
+        deadline = time.monotonic() + 5.0
+        while not fake_model.vision_requests and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert fake_model.vision_requests, "worker never reached the vision call"
+
+        # Remove the second image's row while the job is mid-run.
+        deleted = client.delete(
+            f"/v1/jobs/{collect['id']}/files/{files[1]['id']}", headers=AUTH
+        )
+        assert deleted.status_code == 204, deleted.text
+
+        fake_model.gate.set()
+        job = wait_terminal(client, job_id)
+        retry = client.post(f"/v1/jobs/{job_id}/retry", headers=AUTH)
+
+    assert job["status"] == "failed"
+    assert job["stage"] == "failed"
+    assert job["error_code"] == "FILE_NOT_FOUND"
+    assert job["retryable"] is False
+    assert "文件不存在" in job["error"]
+    assert retry.status_code == 409
+    assert retry.json()["error_code"] == "JOB_NOT_RETRYABLE"
 
 
 def test_retry_after_vision_failure_rereads_every_image(

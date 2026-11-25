@@ -54,6 +54,15 @@ def test_read_images_request_is_documented():
     assert request["additionalProperties"] is False
 
 
+def test_every_operation_documents_bearer_auth():
+    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    schemes = schema["components"]["securitySchemes"]
+    assert schemes["HTTPBearer"] == {"type": "http", "scheme": "bearer"}
+    for path, operations in schema["paths"].items():
+        for method, operation in operations.items():
+            assert operation["security"] == [{"HTTPBearer": []}], (method, path)
+
+
 def test_every_documented_path_is_under_v1():
     schema = json.loads(_snapshot_bytes().decode("utf-8"))
     paths = schema["paths"]

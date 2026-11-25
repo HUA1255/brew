@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -97,7 +98,8 @@ def test_dry_run_prints_plan_and_creates_nothing(tmp_path: Path) -> None:
     assert result.returncode == 0, output
     assert "DRY RUN" in output
     assert "Service:   Brew" in output
-    assert "Port:      17496" in output
+    assert "Port:      17498" in output
+    assert "Port check:" in output
     assert "Bind:      0.0.0.0" in output
     assert str(root) in output
     assert str(root / "app") in output
@@ -105,7 +107,7 @@ def test_dry_run_prints_plan_and_creates_nothing(tmp_path: Path) -> None:
     assert str(root / "data") in output
     assert str(root / "secrets") in output
     assert str(root / "logs") in output
-    assert "http://127.0.0.1:17496/v1/health" in output
+    assert "http://127.0.0.1:17498/v1/health" in output
     for key in SETTINGS_KEYS:
         assert key in output, f"dry run did not mention {key}"
     assert "BREW_SETTINGS_FILE" in output
@@ -147,6 +149,24 @@ def test_dry_run_honors_overrides(tmp_path: Path) -> None:
     assert "7s" in output
     assert not root.exists()
     assert not settings_file.exists()
+
+
+@requires_windows
+def test_dry_run_warns_when_port_is_already_listening(tmp_path: Path) -> None:
+    """An occupied -Port is a warning in a dry run, never a failure."""
+    root = tmp_path / "BrewRoot"
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+
+        result = _run_dry_run("-Root", str(root), "-Port", str(port))
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert f"Port:      {port}" in output
+    assert f"Port {port} is already listening" in output
+    assert not root.exists()
 
 
 @requires_windows
@@ -238,7 +258,7 @@ def test_rendered_service_xml_has_settings_path_and_no_secrets(tmp_path: Path) -
         + " -Destination " + ps_quote(str(destination))
         + " -SettingsPath " + ps_quote(settings_path)
         + " -PythonPath " + ps_quote(r"C:\Brew\venv\Scripts\python.exe")
-        + " -Arguments " + ps_quote("-m brew.server --host 0.0.0.0 --port 17496")
+        + " -Arguments " + ps_quote("-m brew.server --host 0.0.0.0 --port 17498")
         + " -WorkingDirectory " + ps_quote(r"C:\Brew\app")
         + " -LogDirectory " + ps_quote(r"C:\Brew\logs")
         + " -ServiceId " + ps_quote("Brew")

@@ -51,7 +51,7 @@ def test_from_env_applies_defaults_and_derived_paths(monkeypatch, tmp_path):
     assert settings.xhs_min_interval == 6.0
     assert settings.retention_interval == 3600.0
     assert settings.host == "0.0.0.0"
-    assert settings.port == 17496
+    assert settings.port == 17498
     assert settings.commit is None
 
 
@@ -122,7 +122,7 @@ def test_for_openapi_does_not_read_the_environment(monkeypatch):
     assert settings.api_token
     assert settings.opencode_api_key
     assert settings.data_dir == Path("data")
-    assert settings.port == 17496
+    assert settings.port == 17498
 
 
 def test_settings_can_be_built_from_the_contract_fields_alone(tmp_path):
@@ -141,7 +141,7 @@ def test_settings_can_be_built_from_the_contract_fields_alone(tmp_path):
         xhs_min_interval=6.0,
         retention_interval=3600.0,
         host="0.0.0.0",
-        port=17496,
+        port=17498,
         commit=None,
     )
     assert settings.log_dir is None

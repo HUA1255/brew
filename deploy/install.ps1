@@ -14,7 +14,7 @@
     crash restart, starts it and polls /v1/health with the Bearer token.
 
     Brew uses bespoke defaults so it cannot collide with BeeBox:
-    port 17496, service Brew, root C:\Brew.
+    port 17498, service Brew, root C:\Brew (17496 is often held by IP Helper).
 
     -DryRun prints every planned step and changes nothing: no directories, no
     files, no downloads, no service calls and no administrator requirement.
@@ -25,7 +25,7 @@
     Fixed install root. Default C:\Brew.
 
 .PARAMETER Port
-    HTTP port. Default 17496 (BeeBox uses 17494/17495/17497).
+    HTTP port. Default 17498 (BeeBox uses 17494/17495/17497; IP Helper often holds 17496).
 
 .PARAMETER BindAddress
     Listen address passed to brew.server. Default 0.0.0.0 (LAN/Tailscale plus
@@ -70,12 +70,12 @@
     .\deploy\install.ps1 -DryRun
 
 .EXAMPLE
-    .\deploy\install.ps1 -Root D:\Brew -Port 17496 -GitRemote https://github.com/HUA1255/brew.git -Tag v1.0.0
+    .\deploy\install.ps1 -Root D:\Brew -Port 17498 -GitRemote https://github.com/HUA1255/brew.git -Tag v1.0.0
 #>
 [CmdletBinding()]
 param(
     [string]$Root = 'C:\Brew',
-    [int]$Port = 17496,
+    [int]$Port = 17498,
     [string]$BindAddress = '0.0.0.0',
     [string]$ServiceName = 'Brew',
     [string]$AppSource,
@@ -249,11 +249,46 @@ function Write-BeeBoxConflictWarnings {
         Write-Warn "Root '$InstallRoot' is BeeBox's install root. Pick a dedicated Brew directory (C:\Brew)."
     }
     if (@(17494, 17495, 17497) -contains $HttpPort) {
-        Write-Warn "Port $HttpPort belongs to BeeBox (17494 prod, 17495 dev, 17497 console smoke). Brew defaults to 17496."
+        Write-Warn "Port $HttpPort belongs to BeeBox (17494 prod, 17495 dev, 17497 console smoke). Brew defaults to 17498."
     }
     if ($Name -ieq 'BeeBox') {
         Write-Warn "Service name 'BeeBox' collides with BeeBox. Brew defaults to 'Brew'."
     }
+}
+
+function Get-PortListenState {
+    <#
+    $true when something listens on the port, $false when nothing does, and
+    $null when Get-NetTCPConnection is unavailable (for example pwsh on macOS).
+    #>
+    param([int]$LocalPort)
+    if ($null -eq (Get-Command Get-NetTCPConnection -ErrorAction SilentlyContinue)) {
+        return $null
+    }
+    try {
+        $listeners = @(Get-NetTCPConnection -LocalPort $LocalPort -State Listen -ErrorAction SilentlyContinue)
+        return ($listeners.Count -gt 0)
+    }
+    catch {
+        return $null
+    }
+}
+
+function Assert-PortAvailable {
+    <#
+    Fail before stopping anything when the port is held by a process that is
+    not the service being replaced. An existing service is assumed to own the
+    port because this script is about to stop it.
+    #>
+    param([int]$LocalPort, [string]$Name)
+    if (-not (Get-PortListenState -LocalPort $LocalPort)) {
+        return
+    }
+    if ($null -ne (Get-InstalledService -Name $Name)) {
+        Write-Warn "Port $LocalPort is in use; the existing '$Name' service is assumed to own it and will be stopped."
+        return
+    }
+    throw "Port $LocalPort is already in use by another process and no '$Name' service exists to stop. Choose a different port with -Port (for example -Port 17499)."
 }
 
 function New-BrewToken {
@@ -866,6 +901,22 @@ else {
 Assert-AppSource -Path $AppSource
 Assert-SafeRoot -InstallRoot $Root -Source $AppSource
 Write-BeeBoxConflictWarnings -InstallRoot $Root -HttpPort $Port -Name $ServiceName
+
+if ($IsDryRun) {
+    $portListenState = Get-PortListenState -LocalPort $Port
+    if ($null -eq $portListenState) {
+        Write-Info "Port check: cannot inspect TCP listeners on this platform."
+    }
+    elseif ($portListenState) {
+        Write-Warn "Port $Port is already listening on this host. A real install will fail unless that listener is the '$ServiceName' service that this script stops."
+    }
+    else {
+        Write-Info "Port check: $Port is free."
+    }
+}
+else {
+    Assert-PortAvailable -LocalPort $Port -Name $ServiceName
+}
 
 $resolvedRemote = Resolve-GitRemote -Source $AppSource -Explicit $GitRemote
 if (-not $GitRemote) {

@@ -100,7 +100,7 @@ class Settings:
             xhs_min_interval=float(get("BREW_XHS_MIN_INTERVAL") or "6.0"),
             retention_interval=float(get("BREW_RETENTION_INTERVAL") or "3600"),
             host=get("BREW_HOST") or "0.0.0.0",
-            port=int(get("BREW_PORT") or "17496"),
+            port=int(get("BREW_PORT") or "17498"),
             commit=commit or None,
             log_dir=log_dir,
         )
@@ -123,7 +123,7 @@ class Settings:
             xhs_min_interval=6.0,
             retention_interval=3600.0,
             host="0.0.0.0",
-            port=17496,
+            port=17498,
             commit=None,
             log_dir=Path("logs"),
         )

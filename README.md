@@ -16,10 +16,12 @@
 
 | 项目 | Brew | BeeBox（不要复用） |
 |---|---|---|
-| 端口 | `17496` | `17494` / `17495` / `17497` |
+| 端口 | `17498` | `17494` / `17495` / `17497` |
 | 服务名 | `Brew` | `BeeBox` |
 | 根目录 | `C:\Brew` | `C:\BeeBox` |
 | 数据 / 密钥 / 日志 | `C:\Brew\data` / `C:\Brew\secrets` / `C:\Brew\logs` | `C:\BeeBox\...` |
+
+默认端口是 `17498`：`17496` 在部分 Windows 机器上被 IP Helper（iphlpsvc）占用，故避开它。
 
 ## 开发：前台运行
 
@@ -28,7 +30,7 @@ uv sync
 $env:BREW_API_TOKEN = "换成一个随机串"
 $env:BREW_DATA_DIR = "C:\Brew\data"
 $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"
-uv run python -m brew.server --host 0.0.0.0 --port 17496
+uv run python -m brew.server --host 0.0.0.0 --port 17498
 ```
 
 也可以把配置写进 `settings.env`（键值对，`#` 开头为注释），用环境变量 `BREW_SETTINGS_FILE` 指向它；未设置时尝试 `%BREW_ROOT%\secrets\settings.env`。真实环境变量优先。
@@ -36,7 +38,7 @@ uv run python -m brew.server --host 0.0.0.0 --port 17496
 健康检查（所有接口都需要 Bearer）：
 
 ```powershell
-curl.exe -H "Authorization: Bearer <BREW_API_TOKEN>" http://127.0.0.1:17496/v1/health
+curl.exe -H "Authorization: Bearer <BREW_API_TOKEN>" http://127.0.0.1:17498/v1/health
 ```
 
 `/v1/health` 返回服务状态、文本模型的可达性（探测结果缓存 30 秒，成功和失败都缓存，避免轮询烧额度）、vision 模型是否配置、队列长度和 XHS cookie 来源。任何接口都不返回 token、key、cookie 内容。`/docs`、`/redoc`、`/openapi.json` 默认关闭；契约快照在仓库根目录的 `openapi.json`（每个 operation 都声明 Bearer security scheme）。
@@ -47,14 +49,14 @@ curl.exe -H "Authorization: Bearer <BREW_API_TOKEN>" http://127.0.0.1:17496/v1/h
 
 ### 先看计划：`-DryRun`
 
-`-DryRun` 只打印将要创建的服务、目录、端口和 settings 键，**不创建目录、不下载、不写文件、不改服务、不需要管理员**，退出码 0。缺少 uv/git 只告警。可以在 Mac 上用 `pwsh` 检查：
+`-DryRun` 只打印将要创建的服务、目录、端口和 settings 键，**不创建目录、不下载、不写文件、不改服务、不需要管理员**，退出码 0。缺少 uv/git 只告警；端口已被监听时也只打印 warning。可以在 Mac 上用 `pwsh` 检查：
 
 ```powershell
 # Windows
 powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -DryRun
 
 # macOS / Linux（pwsh），只打印计划，不要求 Windows 路径存在
-pwsh -File deploy/install.ps1 -DryRun -Root 'C:\Brew' -Port 17496
+pwsh -File deploy/install.ps1 -DryRun -Root 'C:\Brew' -Port 17498
 ```
 
 自定义目标：
@@ -77,7 +79,7 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 可选参数：
 
 - `-Tag v0.1.0`：检出指定 tag；不传时全新克隆留在远端默认分支，已有 checkout 更新到 `origin/HEAD`。
-- `-Root` / `-Port` / `-BindAddress` / `-ServiceName`：默认 `C:\Brew` / `17496` / `0.0.0.0` / `Brew`。
+- `-Root` / `-Port` / `-BindAddress` / `-ServiceName`：默认 `C:\Brew` / `17498` / `0.0.0.0` / `Brew`。
 - `-SettingsPath`：默认 `<root>\secrets\settings.env`。
 - `-WinSwSource`：用本地的 WinSW-x64.exe（2.12.0）代替下载；下载会校验 SHA256。
 - `-HealthTimeoutSeconds`：启动后等待 `/v1/health` 的秒数，默认 180。
@@ -85,7 +87,7 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 
 安装脚本按顺序做这些事：
 
-1. 预检 uv、git、管理员权限、`-AppSource` 与根目录是否安全（不装到盘根、源目录和安装目录不互相嵌套），并对 BeeBox 的端口/根目录/服务名给出冲突告警。
+1. 预检 uv、git、管理员权限、`-AppSource` 与根目录是否安全（不装到盘根、源目录和安装目录不互相嵌套），并对 BeeBox 的端口/根目录/服务名给出冲突告警；端口已被其他进程监听且没有同名服务时，安装前直接报错并提示换 `-Port`（DryRun 只告警）。
 2. 创建固定布局 `C:\Brew\{app,venv,data,secrets,logs}`。
 3. 停止并移除旧的 `Brew` 服务（如果存在）。
 4. `git clone` / 更新 `<root>\app`，需要时检出 `-Tag`。
@@ -155,7 +157,7 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 | `BREW_RETENTION_DAYS` | `30` | 采集文件保留天数 |
 | `BREW_XHS_MIN_INTERVAL` | `6.0` | 小红书页面请求之间的最小间隔（秒） |
 | `BREW_RETENTION_INTERVAL` | `3600` | 过期文件清理任务间隔（秒）；启动时也会先清理一次 |
-| `BREW_HOST` / `BREW_PORT` | `0.0.0.0` / `17496` | 监听地址和端口（安装时由参数写入） |
+| `BREW_HOST` / `BREW_PORT` | `0.0.0.0` / `17498` | 监听地址和端口（安装时由参数写入） |
 | `BREW_GIT_COMMIT` | 空 | 部署的 commit，供 health 返回（安装时写入） |
 | `BREW_LOG_DIR` | `<BREW_DATA_DIR>/../logs` | 日志目录 |
 | `BREW_SETTINGS_FILE` | 空 | 额外的 `KEY=VALUE` 配置文件 |

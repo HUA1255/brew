@@ -35,7 +35,7 @@ def settings(tmp_path: Path) -> Settings:
         xhs_min_interval=0.0,
         retention_interval=3600.0,
         host="127.0.0.1",
-        port=17496,
+        port=17498,
         commit=None,
         log_dir=tmp_path / "logs",
     )

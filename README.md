@@ -2,7 +2,7 @@
 
 家里的内容节点：解析链接、采集图文、读图与摘要（见 beebox ADR-0014）。Brew 在局域网里跑 HTTP 服务，替 home 做抓取、读图和模型调用，只返回结构化 JSON。
 
-当前版本（v1）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，以及 `kind="summary"` 任务（自动判断类型、按类型的提示词、兜底、模型错误码）。生产部署为 Windows 原生服务（WinSW + uv）。
+当前版本（v1，ticket #4/#5）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，以及 `kind="summary"` 任务（自动判断类型或指定类型、多份材料、可选背景、兜底、模型错误码）。生产部署为 Windows 原生服务（WinSW + uv）。
 
 ## 环境要求
 
@@ -167,7 +167,7 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 uv run pytest -q
 ```
 
-测试全部离线（`httpx.MockTransport` 假模型），不需要网络和真实 key。部署测试会实际调用 `deploy/install.ps1 -DryRun`，断言退出码、计划输出，以及临时根目录没有被创建（非 Windows 自动 skip）。改动 HTTP 接口后重新生成契约快照：
+测试全部离线（`httpx.MockTransport` 假模型），不需要网络和真实 key。部署测试会实际调用 `deploy/install.ps1 -DryRun`，断言退出码、计划输出，以及临时根目录没有被创建（调用 PowerShell 的测试在非 Windows 自动 skip；模板校验照常运行）。改动 HTTP 接口后重新生成契约快照：
 
 ```powershell
 uv run python scripts/export_openapi.py
@@ -180,6 +180,8 @@ uv run python scripts/export_openapi.py
 - `GET /v1/jobs`：列表，支持 `status`、`kind`、`limit`、`offset`。
 - `GET /v1/jobs/{id}`：任务状态（`queued` / `running` / `succeeded` / `failed` / `cancelled`）。
 - `GET /v1/jobs/{id}/result`：成功后的结果；未成功返回 `409`。
+- `POST /v1/jobs/{id}/cancel`：取消排队中或运行中的任务，返回 `200` 和 `cancelled` 任务；其他状态返回 `409`。
+- `POST /v1/jobs/{id}/retry`：重试失败且 `retryable=true` 的任务，复用同一任务 id，返回 `200` 和 `queued` 任务；其他状态返回 `409`。
 - `DELETE /v1/jobs/{id}`：删除已结束的任务，返回 `204`；活动任务返回 `409`。
 
 摘要请求：
@@ -187,13 +189,17 @@ uv run python scripts/export_openapi.py
 ```json
 {
   "kind": "summary",
-  "materials": [{"kind": "transcript", "content": "说话人 1：……"}],
-  "type": null,
+  "materials": [
+    {"kind": "transcript", "content": "说话人 1：……"},
+    {"kind": "text", "content": "笔记正文……"},
+    {"kind": "ocr", "content": "## 图 1\n文字：……"}
+  ],
+  "type": "视频",
   "background": {"title": "视频标题", "author": "作者"}
 }
 ```
 
-`materials[].kind` 为 `transcript` / `text` / `ocr`；`type` 为 `null` 或 `会议` / `口述灵感` / `课程讲座` / `视频`。不指定类型时先让模型判断，判断不出按「会议」整理，并在 Markdown 开头注明。
+`materials` 至少一份，`kind` 为 `transcript` / `text` / `ocr`；多份材料按提交顺序进入提示词，分别标注为「转写稿：」「正文：」「图上文字：」。`type` 为 `null` 或 `会议` / `口述灵感` / `课程讲座` / `视频`；指定类型时跳过类型判断，直接使用该类型的提示词（`视频` 使用「一句话概括 / 要点 / 可以怎么写」三节）。`background` 可选，只有提供的字段（`title` / `author`）才出现在提示词的背景块里。不指定类型时先让模型判断，判断不出按「会议」整理，并在 Markdown 开头注明。
 
 结果：
 

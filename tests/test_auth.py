@@ -12,6 +12,8 @@ ROUTES = [
     ("GET", "/v1/jobs"),
     ("GET", f"/v1/jobs/{UNKNOWN_JOB_ID}"),
     ("GET", f"/v1/jobs/{UNKNOWN_JOB_ID}/result"),
+    ("POST", f"/v1/jobs/{UNKNOWN_JOB_ID}/cancel"),
+    ("POST", f"/v1/jobs/{UNKNOWN_JOB_ID}/retry"),
     ("DELETE", f"/v1/jobs/{UNKNOWN_JOB_ID}"),
 ]
 

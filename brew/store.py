@@ -16,15 +16,27 @@ from brew.jobs import Job, is_retryable_error, utc_now
 class JobStore:
     def __init__(self, db_path: Path):
         self._lock = threading.RLock()
+        self._closed = False
         self._conn = db.connect(db_path)
         db.init_schema(self._conn)
 
     def close(self) -> None:
+        """Close the connection; later worker writes become no-ops.
+
+        The worker thread may still be inside an in-flight model call when
+        shutdown gives up on it, so every mutating method checks ``_closed``
+        under the lock and refuses to write after shutdown.
+        """
         with self._lock:
+            if self._closed:
+                return
+            self._closed = True
             self._conn.close()
 
     def ping(self) -> bool:
         with self._lock:
+            if self._closed:
+                return False
             self._conn.execute("SELECT 1").fetchone()
         return True
 
@@ -32,6 +44,8 @@ class JobStore:
         now = utc_now()
         job_id = str(uuid.uuid4())
         with self._lock:
+            if self._closed:
+                raise RuntimeError("任务存储已关闭")
             self._conn.execute(
                 """
                 INSERT INTO jobs (id, kind, status, stage, progress, retryable,
@@ -46,6 +60,8 @@ class JobStore:
 
     def get(self, job_id: str) -> Job | None:
         with self._lock:
+            if self._closed:
+                return None
             row = self._conn.execute(
                 "SELECT * FROM jobs WHERE id = ?", (job_id,)
             ).fetchone()
@@ -69,6 +85,8 @@ class JobStore:
             params.append(kind)
         where = f" WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
+            if self._closed:
+                return [], 0
             total = self._conn.execute(
                 f"SELECT COUNT(*) FROM jobs{where}", params
             ).fetchone()[0]
@@ -80,6 +98,8 @@ class JobStore:
 
     def mark_running(self, job_id: str, stage: str, progress: float) -> bool:
         with self._lock:
+            if self._closed:
+                return False
             cursor = self._conn.execute(
                 """
                 UPDATE jobs
@@ -92,6 +112,8 @@ class JobStore:
 
     def advance(self, job_id: str, stage: str, progress: float) -> None:
         with self._lock:
+            if self._closed:
+                return
             self._conn.execute(
                 """
                 UPDATE jobs
@@ -104,6 +126,8 @@ class JobStore:
     def complete(self, job_id: str, result: dict[str, Any]) -> bool:
         now = utc_now()
         with self._lock:
+            if self._closed:
+                return False
             cursor = self._conn.execute(
                 """
                 UPDATE jobs
@@ -120,6 +144,8 @@ class JobStore:
         now = utc_now()
         retryable = is_retryable_error(error_code)
         with self._lock:
+            if self._closed:
+                return False
             cursor = self._conn.execute(
                 """
                 UPDATE jobs
@@ -132,10 +158,52 @@ class JobStore:
             )
         return cursor.rowcount > 0
 
+    def retry(self, job_id: str) -> Job | None:
+        """Reset a failed retryable job to ``queued`` under the same id."""
+        now = utc_now()
+        with self._lock:
+            if self._closed:
+                return None
+            cursor = self._conn.execute(
+                """
+                UPDATE jobs
+                   SET status = 'queued', stage = 'queued', progress = 0.0,
+                       error = NULL, error_code = NULL, retryable = 0,
+                       result_json = NULL, completed_at = NULL, updated_at = ?
+                 WHERE id = ? AND status = 'failed' AND retryable = 1
+                """,
+                (now, job_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get(job_id)
+
+    def cancel(self, job_id: str) -> Job | None:
+        """Cancel a queued/running job; returns the cancelled job or None."""
+        now = utc_now()
+        with self._lock:
+            if self._closed:
+                return None
+            cursor = self._conn.execute(
+                """
+                UPDATE jobs
+                   SET status = 'cancelled', stage = 'cancelled', progress = 1.0,
+                       error = NULL, error_code = 'TASK_CANCELLED', retryable = 0,
+                       updated_at = ?, completed_at = ?
+                 WHERE id = ? AND status IN ('queued', 'running')
+                """,
+                (now, now, job_id),
+            )
+            if cursor.rowcount == 0:
+                return None
+        return self.get(job_id)
+
     def reset_running_to_queued(self) -> list[str]:
         """Restart recovery: unfinished jobs rerun from the beginning."""
         now = utc_now()
         with self._lock:
+            if self._closed:
+                return []
             rows = self._conn.execute(
                 "SELECT id FROM jobs WHERE status = 'running' ORDER BY created_at ASC, id ASC"
             ).fetchall()
@@ -153,6 +221,8 @@ class JobStore:
 
     def queued_job_ids(self) -> list[str]:
         with self._lock:
+            if self._closed:
+                return []
             rows = self._conn.execute(
                 "SELECT id FROM jobs WHERE status = 'queued' ORDER BY created_at ASC, id ASC"
             ).fetchall()
@@ -160,5 +230,7 @@ class JobStore:
 
     def delete(self, job_id: str) -> bool:
         with self._lock:
+            if self._closed:
+                return False
             cursor = self._conn.execute("DELETE FROM jobs WHERE id = ?", (job_id,))
         return cursor.rowcount > 0

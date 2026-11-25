@@ -1,11 +1,15 @@
-"""Fake upstream model used by the HTTP tests (fully offline)."""
+"""Fake upstream model and page fetcher used by the HTTP tests (fully offline)."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 import threading
+import time
 
 import httpx
+
+from brew.xhs.fetcher import FetchNetworkError, FetchResponse, FetchTimeout
 
 CLASSIFY_SYSTEM = "你只负责判断录音类型，回复必须是一个 JSON 对象。"
 SUMMARY_SYSTEM = "你是中文录音整理助手，只输出 Markdown 摘要正文。"
@@ -164,3 +168,84 @@ class FakeModel:
     @property
     def probe_requests(self) -> list[dict]:
         return [call for call in self.requests if self._category(call["json"]) == "probe"]
+
+
+class FakeFetcher:
+    """An offline ``Fetcher``: URL -> canned page, recording every call.
+
+    ``mode`` can be ``ok``, ``timeout`` or ``network``; failures are raised
+    before the page lookup and still recorded, so tests can assert that the
+    resolver never retries. ``status_code`` lets a test simulate an HTTP error.
+    """
+
+    def __init__(self) -> None:
+        self.pages: dict[str, tuple[str, str]] = {}
+        self.binary: dict[str, tuple[bytes, str | None]] = {}
+        self.calls: list[dict] = []
+        self.mode = "ok"
+        self.status_code = 200
+        self.delay = 0.0
+
+    def add_page(
+        self, url: str, html: str, *, final_url: str | None = None
+    ) -> None:
+        self.pages[url] = (final_url or url, html)
+
+    def add_bytes(
+        self, url: str, payload: bytes, *, content_type: str | None = None
+    ) -> None:
+        self.binary[url] = (payload, content_type)
+
+    def _record(self, url: str, cookie: str | None, kind: str) -> None:
+        self.calls.append(
+            {
+                "url": url,
+                "cookie": cookie,
+                "kind": kind,
+                "time": time.monotonic(),
+            }
+        )
+
+    def _raise_if_failing(self) -> None:
+        if self.mode == "timeout":
+            raise FetchTimeout("fake timeout")
+        if self.mode == "network":
+            raise FetchNetworkError("fake network error")
+
+    async def fetch(self, url: str, *, cookie: str | None = None) -> FetchResponse:
+        self._record(url, cookie, "page")
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        self._raise_if_failing()
+        if url not in self.pages:
+            raise AssertionError(f"unexpected page fetch: {url}")
+        final_url, html = self.pages[url]
+        return FetchResponse(
+            url=final_url,
+            status_code=self.status_code,
+            text=html,
+            cookies={},
+            content_type="text/html; charset=utf-8",
+        )
+
+    async def fetch_bytes(
+        self, url: str, *, cookie: str | None = None
+    ) -> tuple[bytes, str | None]:
+        self._record(url, cookie, "bytes")
+        if self.delay:
+            await asyncio.sleep(self.delay)
+        self._raise_if_failing()
+        if url not in self.binary:
+            raise AssertionError(f"unexpected byte fetch: {url}")
+        return self.binary[url]
+
+    @property
+    def page_calls(self) -> list[dict]:
+        return [call for call in self.calls if call["kind"] == "page"]
+
+    @property
+    def times(self) -> list[float]:
+        return [call["time"] for call in self.calls]
+
+    def reset(self) -> None:
+        self.calls.clear()

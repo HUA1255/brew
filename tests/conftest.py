@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from brew.app import create_app
 from brew.config import Settings
-from fakes import FakeModel
+from fakes import FakeFetcher, FakeModel
 from helpers import TOKEN
 
 _UNSET = object()
@@ -47,11 +47,17 @@ def fake_model() -> FakeModel:
 
 
 @pytest.fixture
-def start(settings: Settings, fake_model: FakeModel):
+def fake_fetcher() -> FakeFetcher:
+    return FakeFetcher()
+
+
+@pytest.fixture
+def start(settings: Settings, fake_model: FakeModel, fake_fetcher: FakeFetcher):
     @contextlib.contextmanager
     def _start(
         *,
         transport=_UNSET,
+        fetcher=_UNSET,
         raise_server_exceptions: bool = True,
         app_settings: Settings | None = None,
     ):
@@ -59,7 +65,12 @@ def start(settings: Settings, fake_model: FakeModel):
         resolved_transport = (
             fake_model.transport if transport is _UNSET else transport
         )
-        app = create_app(resolved_settings, llm_transport=resolved_transport)
+        resolved_fetcher = fake_fetcher if fetcher is _UNSET else fetcher
+        app = create_app(
+            resolved_settings,
+            llm_transport=resolved_transport,
+            fetcher=resolved_fetcher,
+        )
         with TestClient(
             app, raise_server_exceptions=raise_server_exceptions
         ) as client:

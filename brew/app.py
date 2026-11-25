@@ -14,6 +14,7 @@ from brew.config import Settings
 from brew.errors import register_exception_handlers
 from brew.store import JobStore
 from brew.worker import Worker
+from brew.xhs.client import PageRateLimiter
 
 
 def create_app(
@@ -21,8 +22,9 @@ def create_app(
     *,
     llm_transport=None,
     session_id: str | None = None,
+    fetcher=None,
 ) -> FastAPI:
-    """Build the app; ``llm_transport`` is the test seam for the model calls."""
+    """Build the app; ``fetcher`` is the test seam for XHS page requests."""
 
     resolved_session_id = session_id or ("brew-" + uuid.uuid4().hex[:12])
 
@@ -37,12 +39,19 @@ def create_app(
         )
         app.state.store = store
         app.state.worker = worker
+        if app.state.fetcher is None:
+            from brew.xhs.fetcher import CurlCffiFetcher
+
+            app.state.fetcher = CurlCffiFetcher(settings)
         worker.start()
         try:
             yield
         finally:
             worker.stop()
             store.close()
+            close = getattr(app.state.fetcher, "aclose", None)
+            if close is not None:
+                await close()
 
     app = FastAPI(
         title="Brew",
@@ -55,6 +64,8 @@ def create_app(
     app.state.settings = settings
     app.state.llm_transport = llm_transport
     app.state.llm_session_id = resolved_session_id
+    app.state.fetcher = fetcher
+    app.state.xhs_limiter = PageRateLimiter(settings.xhs_min_interval)
 
     register_exception_handlers(app)
     app.add_middleware(BearerAuthMiddleware, token=settings.api_token)

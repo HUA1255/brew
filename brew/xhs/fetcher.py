@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import threading
 from dataclasses import dataclass
 from typing import Mapping, Protocol
 from urllib.parse import urlsplit
@@ -111,14 +112,23 @@ class CurlCffiFetcher:
     def __init__(self, settings) -> None:
         self._settings = settings
         self._session = None
-        self._session_lock = asyncio.Lock()
+        self._session_loop = None
+        self._session_guard = threading.Lock()
         self._impersonate = resolve_impersonation_profile()
 
-    async def _get_session(self):
-        if self._session is not None:
+    def _get_session(self):
+        """Return a session bound to the current event loop.
+
+        ``/v1/resolve`` runs on uvicorn's loop while each worker job uses its
+        own ``asyncio.run`` loop, so a single shared session cannot be reused
+        across both: curl_cffi raises "attached to a different loop". Keep one
+        session per loop and replace it when the loop changes.
+        """
+        loop = asyncio.get_running_loop()
+        if self._session is not None and self._session_loop is loop:
             return self._session
-        async with self._session_lock:
-            if self._session is None:
+        with self._session_guard:
+            if self._session is None or self._session_loop is not loop:
                 from curl_cffi.requests import AsyncSession
 
                 self._session = AsyncSession(
@@ -127,12 +137,13 @@ class CurlCffiFetcher:
                     allow_redirects=True,
                     impersonate=self._impersonate,
                 )
+                self._session_loop = loop
         return self._session
 
     async def _request(self, url: str, cookie: str | None):
         from curl_cffi.requests.exceptions import RequestException, Timeout
 
-        session = await self._get_session()
+        session = self._get_session()
         kwargs = {
             "headers": _headers_for(url),
             "timeout": self._settings.http_timeout,
@@ -178,6 +189,10 @@ class CurlCffiFetcher:
         return response.content, response.headers.get("content-type")
 
     async def aclose(self) -> None:
-        if self._session is not None:
-            await self._session.close()
-            self._session = None
+        session, self._session, self._session_loop = (
+            self._session,
+            None,
+            None,
+        )
+        if session is not None:
+            await session.close()

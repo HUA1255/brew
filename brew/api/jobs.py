@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from brew.errors import ApiError
 from brew.jobs import SUPPORTED_KINDS, TERMINAL_STATUSES
 from brew.store import JobStore
+from brew.vision import is_image
 
 router = APIRouter()
 
@@ -71,8 +72,25 @@ class CollectJobRequest(BaseModel):
         return value
 
 
+class ReadImagesJobRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["read_images"]
+    source_job_id: str = Field(min_length=1)
+    # Omitted/empty = every image file of the source job, in stored order.
+    file_ids: list[str] | None = None
+
+    @field_validator("source_job_id")
+    @classmethod
+    def _not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("来源任务不能为空")
+        return value
+
+
 JobRequest = Annotated[
-    Union[SummaryJobRequest, CollectJobRequest], Field(discriminator="kind")
+    Union[SummaryJobRequest, CollectJobRequest, ReadImagesJobRequest],
+    Field(discriminator="kind"),
 ]
 
 
@@ -113,10 +131,65 @@ def _get_or_404(store: JobStore, job_id: str, stage: str):
     return job
 
 
+def _resolve_read_images(
+    payload: ReadImagesJobRequest, request: Request
+) -> dict[str, Any]:
+    """Validate a read_images request and pin the exact files to read.
+
+    The persisted request always carries the resolved file ids, so the worker
+    sees a stable order even if files are added or removed later.
+    """
+    store = _store(request)
+    source = store.get(payload.source_job_id)
+    if source is None:
+        raise ApiError(404, "任务不存在", "JOB_NOT_FOUND", "job")
+    if source.status != "succeeded":
+        raise ApiError(422, "来源任务尚未成功完成", "INVALID_REQUEST", "validation")
+
+    file_store = request.app.state.file_store
+    files = file_store.list_for_job(source.id)
+    if not files:
+        raise ApiError(422, "来源任务没有可读的图片", "INVALID_REQUEST", "validation")
+
+    if payload.file_ids:
+        selected = []
+        seen: set[str] = set()
+        for file_id in payload.file_ids:
+            if file_id in seen:
+                continue
+            seen.add(file_id)
+            record = file_store.get(source.id, file_id)
+            if record is None:
+                raise ApiError(404, "文件不存在", "FILE_NOT_FOUND", "file")
+            if not is_image(record):
+                raise ApiError(
+                    422,
+                    f"文件不是图片：{record.filename}",
+                    "INVALID_REQUEST",
+                    "validation",
+                )
+            selected.append(record)
+    else:
+        selected = [record for record in files if is_image(record)]
+        if not selected:
+            raise ApiError(
+                422, "来源任务没有可读的图片", "INVALID_REQUEST", "validation"
+            )
+
+    return {
+        "kind": "read_images",
+        "source_job_id": source.id,
+        "file_ids": [record.id for record in selected],
+    }
+
+
 @router.post("/jobs", status_code=201, response_model=JobResponse)
 def create_job(payload: JobRequest, request: Request) -> dict[str, Any]:
     store = _store(request)
-    job = store.create(payload.kind, payload.model_dump(mode="json"))
+    request_data = payload.model_dump(mode="json")
+    if isinstance(payload, ReadImagesJobRequest):
+        request_data = _resolve_read_images(payload, request)
+    job = store.create(payload.kind, request_data)
     request.app.state.worker.submit(job.id)
     return job.public()
 

@@ -22,7 +22,7 @@ STAGES = (
     "cancelled",
 )
 
-SUPPORTED_KINDS = ("summary", "collect")
+SUPPORTED_KINDS = ("summary", "collect", "read_images")
 
 NON_RETRYABLE_ERROR_CODES = frozenset(
     {

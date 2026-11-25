@@ -39,6 +39,21 @@ def test_summary_type_enum_includes_tuwen():
     assert enums == [["会议", "口述灵感", "课程讲座", "视频", "图文"]]
 
 
+def test_read_images_request_is_documented():
+    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    request_body = schema["paths"]["/v1/jobs"]["post"]["requestBody"]["content"][
+        "application/json"
+    ]["schema"]
+    assert request_body["discriminator"]["mapping"]["read_images"] == (
+        "#/components/schemas/ReadImagesJobRequest"
+    )
+    request = schema["components"]["schemas"]["ReadImagesJobRequest"]
+    assert set(request["properties"]) == {"kind", "source_job_id", "file_ids"}
+    assert request["required"] == ["kind", "source_job_id"]
+    assert request["properties"]["file_ids"]["anyOf"][0]["type"] == "array"
+    assert request["additionalProperties"] is False
+
+
 def test_every_documented_path_is_under_v1():
     schema = json.loads(_snapshot_bytes().decode("utf-8"))
     paths = schema["paths"]

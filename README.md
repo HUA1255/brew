@@ -2,7 +2,7 @@
 
 家里的内容节点：解析链接、采集图文、读图与摘要（见 beebox ADR-0014）。Brew 在局域网里跑 HTTP 服务，替 home 做抓取、读图和模型调用，只返回结构化 JSON。
 
-当前版本（v1，ticket #4/#5/#7/#8）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，以及 `kind="summary"` 任务（自动判断类型或指定类型、多份材料、可选背景、兜底、模型错误码），同步的 `POST /v1/resolve`（解析小红书图文/视频链接），Windows 原生服务部署（WinSW + uv）。
+当前版本（v1）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，`kind="summary"` 任务（自动判断类型或指定类型、多份材料、可选背景、兜底、模型错误码），同步的 `POST /v1/resolve`（解析小红书图文/视频链接），`kind="collect"` 采集任务（下载原图与实况视频、文件接口、保留期清理），`kind="read_images"` 读图任务（云端视觉模型逐张读出图上的文字和内容），Windows 原生服务部署（WinSW + uv）。
 
 ## 环境要求
 
@@ -214,6 +214,35 @@ uv run python scripts/export_openapi.py
 ```
 
 所有错误统一为 `{"detail": "...", "error_code": "UPPER_SNAKE_CASE", "stage": "..."}`。模型失败映射为 `MODEL_UNREACHABLE` / `MODEL_UNAUTHORIZED` / `MODEL_UPSTREAM_ERROR` / `MODEL_BAD_RESPONSE`，任务标记为 `failed` 且 `retryable=true`。
+
+### 读图（read_images）
+
+读图任务把某次采集得到的图片交给云端视觉模型，逐张读出图片上的文字并概述内容。读图使用 `BREW_VISION_MODEL`，默认 `qwen-vl-max`；它必须是 opencode go 网关支持视觉输入的模型（可用 `BREW_VISION_MODEL` 换成网关上可用的其他视觉模型）。读图在云端完成，不使用本地 GPU。
+
+```json
+{
+  "kind": "read_images",
+  "source_job_id": "<collect 任务 id>",
+  "file_ids": ["<文件 id>", "<文件 id>"]
+}
+```
+
+`file_ids` 可以省略或为空数组，表示该采集任务的全部图片文件，按存储顺序；显式给出时按给出顺序去重后逐张处理。来源任务必须已经成功并且还有图片文件；未知文件或不属于该任务的文件返回 `404 FILE_NOT_FOUND`，非图片文件（如 `video/mp4`）返回 `422 INVALID_REQUEST`。视觉模型失败沿用 `MODEL_*` 错误码，任务 `failed` 且 `retryable=true`；重试会重新读全部图片。
+
+结果（`{job_id, status, kind, result}` 包装内）：
+
+```json
+{
+  "source_job_id": "…",
+  "images": [
+    {"file_id": "…", "filename": "01.jpg", "text": "图上的文字", "description": "一句话描述"}
+  ],
+  "material": "## 图 1\n文字：…\n内容：…\n\n## 图 2\n…"
+}
+```
+
+`material` 可以直接作为摘要任务的一份 `kind="ocr"` 材料（图上文字）提交，例如 `{"kind":"summary","materials":[{"kind":"ocr","content":"<material>"}],"type":"图文"}`。
+
 ### 解析小红书链接
 
 ```json

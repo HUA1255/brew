@@ -62,7 +62,7 @@ def test_health_reports_service_and_model_status(start, fake_model):
     # A real probe was made through the injected transport.
     assert len(fake_model.probe_requests) == 1
     probe = fake_model.probe_requests[0]
-    assert probe["json"]["max_tokens"] == 1
+    assert probe["json"]["max_tokens"] == 32
     assert probe["json"]["temperature"] == 0.0
     assert probe["headers"]["authorization"] == "Bearer go-key-1"
     assert probe["headers"]["x-opencode-session"].startswith("brew-")
@@ -77,6 +77,16 @@ def test_health_returns_200_when_model_is_unreachable(start, fake_model):
     body = response.json()
     assert body["online"] is True
     assert body["model"]["text"]["reachable"] is False
+
+
+def test_health_is_reachable_when_probe_content_is_empty(start, fake_model):
+    """Reasoning models can spend a tiny budget entirely on reasoning tokens."""
+    fake_model.probe_mode = "blank"
+    with start() as client:
+        response = client.get("/v1/health", headers=AUTH)
+
+    assert response.status_code == 200
+    assert response.json()["model"]["text"]["reachable"] is True
 
 
 def test_health_probe_is_cached_for_thirty_seconds(start, fake_model):

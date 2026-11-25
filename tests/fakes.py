@@ -53,7 +53,7 @@ class FakeModel:
         if not messages:
             return False
         last = messages[-1].get("content")
-        return body.get("max_tokens") == 1 and last == PROBE_PROMPT
+        return last == PROBE_PROMPT
 
     @staticmethod
     def _system(body: dict) -> str:

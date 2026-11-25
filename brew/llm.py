@@ -52,6 +52,26 @@ class LLMClient:
     async def __aexit__(self, *exc_info) -> None:
         await self.aclose()
 
+    async def probe(self, prompt: str = "ping", max_tokens: int = 32) -> bool:
+        """Return True when the gateway answers 2xx.
+
+        The body is intentionally ignored: reasoning models can spend a tiny
+        token budget entirely on ``reasoning_content`` and return an empty
+        ``content`` even though the endpoint is healthy. ``complete()`` stays
+        strict for real jobs, where empty content is a bad response.
+        """
+        payload = {
+            "model": self.model,
+            "messages": [{"role": "user", "content": prompt}],
+            "temperature": 0.0,
+            "max_tokens": max_tokens,
+        }
+        try:
+            response = await self._http.post(CHAT_PATH, json=payload)
+        except httpx.TransportError:
+            return False
+        return 200 <= response.status_code < 300
+
     async def complete(
         self,
         messages: list[dict],

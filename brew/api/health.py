@@ -17,6 +17,7 @@ from brew.llm import LLMClient
 router = APIRouter()
 
 PROBE_PROMPT = "ping"
+PROBE_MAX_TOKENS = 32
 PROBE_TIMEOUT_SECONDS = 10.0
 PROBE_CACHE_TTL = timedelta(seconds=30.0)
 _PROBE_CACHE_KEY = "text_model"
@@ -83,16 +84,11 @@ async def _probe_text_model(
         session_id=session_id,
     )
     try:
-        await client.complete(
-            [{"role": "user", "content": PROBE_PROMPT}],
-            temperature=0.0,
-            max_tokens=1,
-        )
+        return await client.probe(PROBE_PROMPT, max_tokens=PROBE_MAX_TOKENS)
     except Exception:
         return False
     finally:
         await client.aclose()
-    return True
 
 
 async def _text_model_reachable(

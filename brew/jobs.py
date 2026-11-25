@@ -1,0 +1,95 @@
+"""Job vocabulary, models and per-error retryability."""
+
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from typing import Any
+
+STATUSES = ("queued", "running", "succeeded", "failed", "cancelled")
+TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
+
+STAGES = (
+    "queued",
+    "classify",
+    "summarize",
+    "resolve",
+    "download",
+    "read",
+    "done",
+    "failed",
+    "cancelled",
+)
+
+SUPPORTED_KINDS = ("summary",)
+
+NON_RETRYABLE_ERROR_CODES = frozenset(
+    {
+        "INVALID_URL",
+        "UNSUPPORTED_URL",
+        "MODEL_NOT_FOUND",
+        "UNSUPPORTED_FORMAT",
+        "UNSUPPORTED_KIND",
+        "INVALID_REQUEST",
+        "TASK_CANCELLED",
+    }
+)
+
+
+def is_retryable_error(error_code: str | None) -> bool:
+    return bool(error_code) and error_code not in NON_RETRYABLE_ERROR_CODES
+
+
+def utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+@dataclass(frozen=True)
+class Job:
+    id: str
+    kind: str
+    status: str
+    stage: str
+    progress: float
+    error: str | None
+    error_code: str | None
+    retryable: bool
+    request: dict[str, Any]
+    result: dict[str, Any] | None
+    created_at: str
+    updated_at: str
+    completed_at: str | None
+
+    @classmethod
+    def from_row(cls, row) -> "Job":
+        return cls(
+            id=row["id"],
+            kind=row["kind"],
+            status=row["status"],
+            stage=row["stage"],
+            progress=float(row["progress"]),
+            error=row["error"],
+            error_code=row["error_code"],
+            retryable=bool(row["retryable"]),
+            request=json.loads(row["request_json"]),
+            result=json.loads(row["result_json"]) if row["result_json"] else None,
+            created_at=row["created_at"],
+            updated_at=row["updated_at"],
+            completed_at=row["completed_at"],
+        )
+
+    def public(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "kind": self.kind,
+            "status": self.status,
+            "stage": self.stage,
+            "progress": self.progress,
+            "error": self.error,
+            "error_code": self.error_code,
+            "retryable": self.retryable,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+            "completed_at": self.completed_at,
+        }

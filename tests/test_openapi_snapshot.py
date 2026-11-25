@@ -63,5 +63,8 @@ def test_documented_routes():
         ("POST", "/v1/jobs/{job_id}/cancel"),
         ("POST", "/v1/jobs/{job_id}/retry"),
         ("DELETE", "/v1/jobs/{job_id}"),
+        ("GET", "/v1/jobs/{job_id}/files"),
+        ("GET", "/v1/jobs/{job_id}/files/{file_id}/content"),
+        ("DELETE", "/v1/jobs/{job_id}/files/{file_id}"),
         ("POST", "/v1/resolve"),
     }

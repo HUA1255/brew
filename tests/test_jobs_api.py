@@ -176,11 +176,11 @@ def test_list_jobs_orders_by_creation_and_filters(start, fake_model):
 
 def test_list_rejects_unknown_kind_filter(start):
     with start() as client:
-        response = client.get("/v1/jobs?kind=collect", headers=AUTH)
+        response = client.get("/v1/jobs?kind=bogus", headers=AUTH)
 
     assert response.status_code == 400
     assert response.json() == {
-        "detail": "不支持的任务类型：collect",
+        "detail": "不支持的任务类型：bogus",
         "error_code": "UNSUPPORTED_KIND",
         "stage": "job",
     }
@@ -191,12 +191,12 @@ def test_unknown_job_kind_is_400(start):
         response = client.post(
             "/v1/jobs",
             headers=AUTH,
-            json={"kind": "collect", "url": "https://example.com"},
+            json={"kind": "bogus", "url": "https://example.com"},
         )
 
     assert response.status_code == 400
     assert response.json() == {
-        "detail": "不支持的任务类型：collect",
+        "detail": "不支持的任务类型：bogus",
         "error_code": "UNSUPPORTED_KIND",
         "stage": "job",
     }

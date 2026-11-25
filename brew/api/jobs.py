@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from brew.errors import ApiError
 from brew.jobs import SUPPORTED_KINDS, TERMINAL_STATUSES
@@ -24,12 +24,26 @@ class Material(BaseModel):
     kind: MaterialKind
     content: str = Field(min_length=1)
 
+    @field_validator("content")
+    @classmethod
+    def _content_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("材料内容不能为空")
+        return value
+
 
 class Background(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: str | None = Field(default=None, min_length=1)
     author: str | None = Field(default=None, min_length=1)
+
+    @field_validator("title", "author")
+    @classmethod
+    def _not_blank(cls, value: str | None) -> str | None:
+        if value is not None and not value.strip():
+            raise ValueError("背景字段不能为空")
+        return value
 
 
 class SummaryJobRequest(BaseModel):

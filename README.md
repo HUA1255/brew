@@ -2,7 +2,7 @@
 
 家里的内容节点：解析链接、采集图文、读图与摘要（见 beebox ADR-0014）。Brew 在局域网里跑 HTTP 服务，替 home 做抓取、读图和模型调用，只返回结构化 JSON。
 
-当前版本（v1，ticket #4）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，以及 `kind="summary"` 任务（自动判断类型、按类型的提示词、兜底、模型错误码）。
+当前版本（v1，ticket #4/#5）包含：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，以及 `kind="summary"` 任务（自动判断类型或指定类型、多份材料、可选背景、兜底、模型错误码）。
 
 ## 环境要求
 
@@ -79,13 +79,17 @@ uv run python scripts/export_openapi.py
 ```json
 {
   "kind": "summary",
-  "materials": [{"kind": "transcript", "content": "说话人 1：……"}],
-  "type": null,
+  "materials": [
+    {"kind": "transcript", "content": "说话人 1：……"},
+    {"kind": "text", "content": "笔记正文……"},
+    {"kind": "ocr", "content": "## 图 1\n文字：……"}
+  ],
+  "type": "视频",
   "background": {"title": "视频标题", "author": "作者"}
 }
 ```
 
-`materials[].kind` 为 `transcript` / `text` / `ocr`；`type` 为 `null` 或 `会议` / `口述灵感` / `课程讲座` / `视频`。不指定类型时先让模型判断，判断不出按「会议」整理，并在 Markdown 开头注明。
+`materials` 至少一份，`kind` 为 `transcript` / `text` / `ocr`；多份材料按提交顺序进入提示词，分别标注为「转写稿：」「正文：」「图上文字：」。`type` 为 `null` 或 `会议` / `口述灵感` / `课程讲座` / `视频`；指定类型时跳过类型判断，直接使用该类型的提示词（`视频` 使用「一句话概括 / 要点 / 可以怎么写」三节）。`background` 可选，只有提供的字段（`title` / `author`）才出现在提示词的背景块里。不指定类型时先让模型判断，判断不出按「会议」整理，并在 Markdown 开头注明。
 
 结果：
 

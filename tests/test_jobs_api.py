@@ -223,9 +223,10 @@ def test_summary_with_empty_materials_is_422(start):
     _assert_invalid_request(response)
 
 
-def test_empty_material_content_is_422(start):
+@pytest.mark.parametrize("content", ["", "   ", "\n\t "])
+def test_empty_or_blank_material_content_is_422(start, content):
     with start() as client:
-        response = submit(client, [material("transcript", "")])
+        response = submit(client, [material("transcript", content)])
     _assert_invalid_request(response)
 
 
@@ -235,20 +236,35 @@ def test_unknown_material_kind_is_422(start):
     _assert_invalid_request(response)
 
 
-def test_invalid_summary_type_is_422(start):
+@pytest.mark.parametrize("job_type", ["播客", "", "video", "图文", 123])
+def test_invalid_summary_type_is_422_and_creates_no_job(start, fake_model, job_type):
     with start() as client:
         response = submit(
-            client, [material("transcript", TRANSCRIPT)], job_type="播客"
+            client, [material("transcript", TRANSCRIPT)], job_type=job_type
         )
+        jobs = client.get("/v1/jobs", headers=AUTH).json()
+
     _assert_invalid_request(response)
+    assert jobs == {"items": [], "total": 0}
+    assert fake_model.requests == []
 
 
-def test_empty_background_field_is_422(start):
+@pytest.mark.parametrize(
+    "background",
+    [
+        {"title": ""},
+        {"title": "   "},
+        {"author": ""},
+        {"author": "\n\t"},
+        {"title": "  ", "author": "有效作者"},
+    ],
+)
+def test_empty_or_blank_background_field_is_422(start, background):
     with start() as client:
         response = submit(
             client,
             [material("transcript", TRANSCRIPT)],
-            background={"title": ""},
+            background=background,
         )
     _assert_invalid_request(response)
 

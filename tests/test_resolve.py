@@ -131,6 +131,32 @@ def test_resolve_xhslink_cn_short_link(start, fake_fetcher):
     )
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        (
+            "https://www.xiaohongshu.com/discovery/item/"
+            f"{IMAGE_ID}?xsec_token=DISCOVERY_TOKEN&xsec_source=pc_share"
+        ),
+        (
+            "https://www.xiaohongshu.com/user/profile/"
+            f"5f1a2b3c4d5e6f708192a3b4/{IMAGE_ID}?xsec_token=PROFILE_TOKEN"
+        ),
+    ],
+)
+def test_resolve_other_supported_note_paths(start, fake_fetcher, url):
+    fake_fetcher.add_page(url, sample("image_note.html"), final_url=url)
+
+    with start() as client:
+        response = resolve(client, url)
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["canonical_url"] == url
+    assert body["title"] == "周末散步"
+    assert [call["url"] for call in fake_fetcher.page_calls] == [url]
+
+
 def test_resolve_rednote_explore_url(start, fake_fetcher):
     fake_fetcher.add_page(
         REDNOTE_URL, sample("rednote_explore.html"), final_url=REDNOTE_URL

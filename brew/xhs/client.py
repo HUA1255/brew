@@ -6,9 +6,10 @@ Licensed under the GNU General Public License v3.0.
 Upstream commit: e4fc8a61630bbe59c5002e1461302ff90eb1172b
 Modified for Brew; see THIRD_PARTY_NOTICES.md.
 
-Differences from upstream: exactly one page request per resolve (short-link
-redirects are followed inside that request and the returned HTML is reused),
-a monotonic per-platform rate limiter, no internal retries, and failures are
+Differences from upstream: at most two page requests per resolve (a block
+caused by a missing/expired cookie triggers one guest-cookie upgrade and one
+retry), short-link redirects are followed inside that request and the returned
+HTML is reused, a monotonic per-platform rate limiter, and failures are
 reported as Brew API error codes.
 """
 
@@ -16,6 +17,8 @@ from __future__ import annotations
 
 import asyncio
 import time
+from typing import Mapping
+from urllib.parse import urlsplit
 
 from brew.errors import ApiError
 from brew.xhs.fetcher import Fetcher, FetchNetworkError, FetchTimeout
@@ -25,9 +28,19 @@ from brew.xhs.parser import (
     html_looks_like_login,
     parse_note,
 )
-from brew.xhs.urls import InvalidLink, UnsupportedLink, is_login_url, parse_link
+from brew.xhs.urls import (
+    InvalidLink,
+    ParsedLink,
+    UnsupportedLink,
+    is_login_url,
+    parse_link,
+)
 
 LOGIN_REQUIRED_DETAIL = "需要登录或通过安全验证后才能解析该笔记"
+BLOCKED_DETAIL = "页面要求登录或完成安全验证"
+XHS_HOMEPAGE = "https://www.xiaohongshu.com/"
+REDNOTE_HOMEPAGE = "https://www.rednote.com/"
+GUEST_COOKIE_NAMES = ("a1", "web_session")
 
 
 class PageRateLimiter:
@@ -56,25 +69,42 @@ def _unsupported(detail: str) -> ApiError:
     return ApiError(400, detail, "UNSUPPORTED_URL", "resolve")
 
 
-def _login_required() -> ApiError:
-    return ApiError(502, LOGIN_REQUIRED_DETAIL, "VIDEO_LOGIN_REQUIRED", "resolve")
+def _login_required(detail: str = LOGIN_REQUIRED_DETAIL) -> ApiError:
+    return ApiError(502, detail, "VIDEO_LOGIN_REQUIRED", "resolve")
 
 
-async def resolve_note(
+class _Blocked(Exception):
+    """The page was a login/verification wall instead of a note."""
+
+    def __init__(self, detail: str, page_url: str) -> None:
+        super().__init__(detail)
+        self.detail = detail
+        self.page_url = page_url
+
+
+def _homepage_for(page_url: str) -> str:
+    host = (urlsplit(page_url).hostname or "").lower()
+    if host == "rednote.com" or host.endswith(".rednote.com"):
+        return REDNOTE_HOMEPAGE
+    return XHS_HOMEPAGE
+
+
+def guest_cookie_from(cookies: Mapping[str, str]) -> str | None:
+    """Build the stored guest cookie header from homepage ``Set-Cookie``."""
+    pairs = [
+        f"{name}={value}"
+        for name in GUEST_COOKIE_NAMES
+        if (value := cookies.get(name))
+    ]
+    return "; ".join(pairs) or None
+
+
+async def _fetch_once(
     fetcher: Fetcher,
     limiter: PageRateLimiter,
-    raw_url: str,
-    *,
-    cookie: str | None = None,
+    target: ParsedLink,
+    cookie: str | None,
 ) -> tuple[str, ParsedNote]:
-    """Fetch the note page once and return ``(canonical_url, note)``."""
-    try:
-        target = parse_link(raw_url)
-    except InvalidLink as error:
-        raise _invalid(str(error)) from error
-    except UnsupportedLink as error:
-        raise _unsupported(str(error)) from error
-
     await limiter.wait()
     try:
         response = await fetcher.fetch(target.url, cookie=cookie)
@@ -97,7 +127,7 @@ async def resolve_note(
 
     canonical_url = response.url
     if is_login_url(canonical_url):
-        raise _login_required()
+        raise _Blocked(BLOCKED_DETAIL, canonical_url)
 
     try:
         resolved = parse_link(canonical_url)
@@ -113,12 +143,80 @@ async def resolve_note(
     except UnsupportedNote as error:
         raise _unsupported(str(error)) from error
     if note is None:
-        if html_looks_like_login(response.text):
-            raise ApiError(
-                502,
-                "页面要求登录或完成安全验证",
-                "VIDEO_LOGIN_REQUIRED",
-                "resolve",
-            )
-        raise _login_required()
+        detail = (
+            BLOCKED_DETAIL
+            if html_looks_like_login(response.text)
+            else LOGIN_REQUIRED_DETAIL
+        )
+        raise _Blocked(detail, canonical_url)
     return canonical_url, note
+
+
+async def _acquire_guest_cookie(
+    fetcher: Fetcher, limiter: PageRateLimiter, page_url: str
+) -> str | None:
+    """Request the matching homepage and return its ``a1``/``web_session``."""
+    homepage = _homepage_for(page_url)
+    await limiter.wait()
+    try:
+        response = await fetcher.fetch(homepage)
+    except FetchTimeout as error:
+        raise ApiError(
+            504, "小红书首页请求超时", "DOWNLOAD_TIMEOUT", "resolve"
+        ) from error
+    except FetchNetworkError as error:
+        raise ApiError(
+            502, "小红书首页请求失败", "DOWNLOAD_NETWORK_ERROR", "resolve"
+        ) from error
+    if response.status_code >= 400:
+        raise ApiError(
+            502,
+            f"小红书首页请求失败（HTTP {response.status_code}）",
+            "DOWNLOAD_NETWORK_ERROR",
+            "resolve",
+        )
+    return guest_cookie_from(response.cookies)
+
+
+async def resolve_note(
+    fetcher: Fetcher,
+    limiter: PageRateLimiter,
+    raw_url: str,
+    *,
+    cookie: str | None = None,
+    cookie_store=None,
+) -> tuple[str, ParsedNote]:
+    """Fetch the note, upgrading once to a guest cookie when blocked.
+
+    The cookie file is read (and hot-reloaded) for every request. An
+    ``uploaded`` cookie is retried as-is and never replaced; ``guest`` or
+    ``absent`` state allows exactly one homepage visit and one retry.
+    """
+    try:
+        target = parse_link(raw_url)
+    except InvalidLink as error:
+        raise _invalid(str(error)) from error
+    except UnsupportedLink as error:
+        raise _unsupported(str(error)) from error
+
+    stored = cookie_store.read() if cookie_store is not None else None
+    current_cookie = stored.cookie if stored is not None else cookie
+
+    try:
+        return await _fetch_once(fetcher, limiter, target, current_cookie)
+    except _Blocked as blocked:
+        if cookie_store is None or (
+            stored is not None and stored.source == "uploaded"
+        ):
+            raise _login_required(blocked.detail) from blocked
+
+        guest = await _acquire_guest_cookie(fetcher, limiter, blocked.page_url)
+        if guest is None:
+            raise _login_required(blocked.detail) from blocked
+        effective = cookie_store.save_guest(guest)
+        try:
+            return await _fetch_once(
+                fetcher, limiter, target, effective.cookie
+            )
+        except _Blocked as again:
+            raise _login_required(again.detail) from again

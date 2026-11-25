@@ -32,6 +32,21 @@
         "title": "Background",
         "type": "object"
       },
+      "CookieUploadRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "cookie": {
+            "minLength": 1,
+            "title": "Cookie",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cookie"
+        ],
+        "title": "CookieUploadRequest",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -964,6 +979,40 @@
         "summary": "Resolve",
         "tags": [
           "resolve"
+        ]
+      }
+    },
+    "/v1/xiaohongshu/cookies": {
+      "put": {
+        "operationId": "upload_cookie_v1_xiaohongshu_cookies_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CookieUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Upload Cookie",
+        "tags": [
+          "xiaohongshu"
         ]
       }
     }

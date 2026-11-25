@@ -67,24 +67,6 @@ def _ready(store, data_dir: Path) -> bool:
     return True
 
 
-def cookie_source(cookie_file: Path) -> str:
-    """Read the cookie-store *metadata* (source) only, never its contents."""
-    try:
-        with cookie_file.open("r", encoding="utf-8", errors="replace") as handle:
-            for _ in range(8):
-                line = handle.readline()
-                if not line:
-                    break
-                line = line.strip()
-                if line.startswith("# source="):
-                    value = line.split("=", 1)[1].strip()
-                    if value in ("guest", "uploaded"):
-                        return value
-    except OSError:
-        return "absent"
-    return "guest"
-
-
 async def _text_model_reachable(
     settings: Settings, transport, session_id: str
 ) -> bool:
@@ -135,5 +117,7 @@ async def health(request: Request) -> HealthResponse:
         queue=QueueHealth(
             length=worker.queue_length(), current_job_id=worker.current_job_id()
         ),
-        xiaohongshu=XiaohongshuHealth(cookie=cookie_source(settings.cookie_file)),
+        xiaohongshu=XiaohongshuHealth(
+            cookie=request.app.state.cookie_store.source
+        ),
     )

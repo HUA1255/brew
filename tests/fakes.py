@@ -176,20 +176,44 @@ class FakeFetcher:
     ``mode`` can be ``ok``, ``timeout`` or ``network``; failures are raised
     before the page lookup and still recorded, so tests can assert that the
     resolver never retries. ``status_code`` lets a test simulate an HTTP error.
+
+    ``set_cookie`` simulates the response's ``Set-Cookie`` headers, and
+    ``add_next_page`` queues a different response for the next request to the
+    same URL (for example a login wall that goes away once a cookie is sent);
+    the last queued response repeats.
     """
 
     def __init__(self) -> None:
-        self.pages: dict[str, tuple[str, str]] = {}
+        self.pages: dict[str, list[tuple[str, str, dict[str, str]]]] = {}
         self.binary: dict[str, tuple[bytes, str | None]] = {}
         self.calls: list[dict] = []
         self.mode = "ok"
         self.status_code = 200
         self.delay = 0.0
+        self._page_cursor: dict[str, int] = {}
 
     def add_page(
-        self, url: str, html: str, *, final_url: str | None = None
+        self,
+        url: str,
+        html: str,
+        *,
+        final_url: str | None = None,
+        set_cookie: dict[str, str] | None = None,
     ) -> None:
-        self.pages[url] = (final_url or url, html)
+        self.pages[url] = [(final_url or url, html, dict(set_cookie or {}))]
+        self._page_cursor.pop(url, None)
+
+    def add_next_page(
+        self,
+        url: str,
+        html: str,
+        *,
+        final_url: str | None = None,
+        set_cookie: dict[str, str] | None = None,
+    ) -> None:
+        self.pages.setdefault(url, []).append(
+            (final_url or url, html, dict(set_cookie or {}))
+        )
 
     def add_bytes(
         self, url: str, payload: bytes, *, content_type: str | None = None
@@ -219,12 +243,15 @@ class FakeFetcher:
         self._raise_if_failing()
         if url not in self.pages:
             raise AssertionError(f"unexpected page fetch: {url}")
-        final_url, html = self.pages[url]
+        responses = self.pages[url]
+        index = min(self._page_cursor.get(url, 0), len(responses) - 1)
+        self._page_cursor[url] = index + 1
+        final_url, html, cookies = responses[index]
         return FetchResponse(
             url=final_url,
             status_code=self.status_code,
             text=html,
-            cookies={},
+            cookies=dict(cookies),
             content_type="text/html; charset=utf-8",
         )
 
@@ -249,3 +276,4 @@ class FakeFetcher:
 
     def reset(self) -> None:
         self.calls.clear()
+        self._page_cursor.clear()

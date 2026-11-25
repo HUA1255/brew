@@ -15,6 +15,7 @@ from brew.errors import register_exception_handlers
 from brew.store import JobStore
 from brew.worker import Worker
 from brew.xhs.client import PageRateLimiter
+from brew.xhs.cookies import CookieStore
 
 
 def create_app(
@@ -66,6 +67,7 @@ def create_app(
     app.state.llm_session_id = resolved_session_id
     app.state.fetcher = fetcher
     app.state.xhs_limiter = PageRateLimiter(settings.xhs_min_interval)
+    app.state.cookie_store = CookieStore(settings.cookie_file)
 
     register_exception_handlers(app)
     app.add_middleware(BearerAuthMiddleware, token=settings.api_token)

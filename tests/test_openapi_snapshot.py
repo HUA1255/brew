@@ -64,4 +64,11 @@ def test_documented_routes():
         ("POST", "/v1/jobs/{job_id}/retry"),
         ("DELETE", "/v1/jobs/{job_id}"),
         ("POST", "/v1/resolve"),
+        ("PUT", "/v1/xiaohongshu/cookies"),
     }
+
+
+def test_cookie_route_is_write_only():
+    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    operations = schema["paths"]["/v1/xiaohongshu/cookies"]
+    assert set(operations) == {"put"}

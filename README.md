@@ -78,7 +78,7 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 
 可选参数：
 
-- `-Tag v0.1.0`：检出指定 tag；不传时全新克隆留在远端默认分支，已有 checkout 更新到 `origin/HEAD`。
+- `-Tag v1.0.0`：检出指定 tag；不传时全新克隆留在远端默认分支，已有 checkout 更新到 `origin/HEAD`。
 - `-Root` / `-Port` / `-BindAddress` / `-ServiceName`：默认 `C:\Brew` / `17498` / `0.0.0.0` / `Brew`。
 - `-SettingsPath`：默认 `<root>\secrets\settings.env`。
 - `-SummaryModel` / `-VisionModel` / `-OpencodeBase`：摘要/类型判断模型、读图模型、模型网关地址，默认 `deepseek-v4.1-flash` / `qwen-vl-max` / `https://opencode.ai`。视觉模型必须支持图片输入。

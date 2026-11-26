@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 
 from helpers import AUTH, TOKEN, material, submit, wait_for, wait_terminal
 
-VERSION = "0.1.0"
+VERSION = "1.0.0"
 T0 = datetime(2026, 1, 1, 12, 0, tzinfo=timezone.utc)
 
 

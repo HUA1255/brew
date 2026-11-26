@@ -1,6 +1,6 @@
 [project]
 name = "brew"
-version = "0.1.0"
+version = "1.0.0"
 description = "家里的内容节点：解析链接、采集图文、读图与摘要"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"

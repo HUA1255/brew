@@ -15,6 +15,10 @@ def _snapshot_bytes() -> bytes:
     return SNAPSHOT.read_bytes()
 
 
+def _schema() -> dict:
+    return json.loads(_snapshot_bytes().decode("utf-8"))
+
+
 def test_snapshot_is_utf8_lf_with_one_trailing_newline():
     raw = _snapshot_bytes()
     assert raw.endswith(b"\n")
@@ -33,14 +37,14 @@ def test_openapi_matches_the_snapshot():
 
 
 def test_summary_type_enum_includes_tuwen():
-    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    schema = _schema()
     prop = schema["components"]["schemas"]["SummaryJobRequest"]["properties"]["type"]
     enums = [branch["enum"] for branch in prop["anyOf"] if "enum" in branch]
     assert enums == [["会议", "口述灵感", "课程讲座", "视频", "图文"]]
 
 
 def test_read_images_request_is_documented():
-    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    schema = _schema()
     request_body = schema["paths"]["/v1/jobs"]["post"]["requestBody"]["content"][
         "application/json"
     ]["schema"]
@@ -55,7 +59,7 @@ def test_read_images_request_is_documented():
 
 
 def test_every_operation_documents_bearer_auth():
-    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    schema = _schema()
     schemes = schema["components"]["securitySchemes"]
     assert schemes["HTTPBearer"] == {"type": "http", "scheme": "bearer"}
     for path, operations in schema["paths"].items():
@@ -64,7 +68,7 @@ def test_every_operation_documents_bearer_auth():
 
 
 def test_every_documented_path_is_under_v1():
-    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    schema = _schema()
     paths = schema["paths"]
     assert paths
     for path in paths:
@@ -72,7 +76,7 @@ def test_every_documented_path_is_under_v1():
 
 
 def test_documented_routes():
-    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    schema = _schema()
     observations = {
         (method.upper(), path)
         for path, operations in schema["paths"].items()
@@ -96,6 +100,103 @@ def test_documented_routes():
 
 
 def test_cookie_route_is_write_only():
-    schema = json.loads(_snapshot_bytes().decode("utf-8"))
+    schema = _schema()
     operations = schema["paths"]["/v1/xiaohongshu/cookies"]
     assert set(operations) == {"put"}
+
+
+def _component(schema: dict, ref: str) -> dict:
+    prefix = "#/components/schemas/"
+    assert ref.startswith(prefix), ref
+    return schema["components"]["schemas"][ref.removeprefix(prefix)]
+
+
+def _result_response_schema(schema: dict) -> dict:
+    response = schema["paths"]["/v1/jobs/{job_id}/result"]["get"]["responses"]["200"][
+        "content"
+    ]["application/json"]["schema"]
+    return _component(schema, response["$ref"])
+
+
+def test_job_result_is_discriminated_by_kind():
+    schema = _schema()
+    response = _result_response_schema(schema)
+    assert response["discriminator"] == {
+        "propertyName": "kind",
+        "mapping": {
+            "summary": "#/components/schemas/SummaryJobResult",
+            "collect": "#/components/schemas/CollectJobResult",
+            "read_images": "#/components/schemas/ReadImagesJobResult",
+        },
+    }
+    assert [branch["$ref"] for branch in response["oneOf"]] == [
+        "#/components/schemas/SummaryJobResult",
+        "#/components/schemas/CollectJobResult",
+        "#/components/schemas/ReadImagesJobResult",
+    ]
+
+
+def test_summary_result_schema():
+    schema = _schema()
+    wrapper = _component(schema, "#/components/schemas/SummaryJobResult")
+    assert wrapper["properties"]["kind"]["const"] == "summary"
+    result = _component(schema, wrapper["properties"]["result"]["$ref"])
+    assert set(result["properties"]) == {"type", "markdown"}
+    assert result["required"] == ["type", "markdown"]
+    assert result["properties"]["type"]["enum"] == [
+        "会议",
+        "口述灵感",
+        "课程讲座",
+        "视频",
+        "图文",
+    ]
+    assert result["properties"]["markdown"]["type"] == "string"
+
+
+def test_collect_result_schema():
+    schema = _schema()
+    wrapper = _component(schema, "#/components/schemas/CollectJobResult")
+    assert wrapper["properties"]["kind"]["const"] == "collect"
+    result = _component(schema, wrapper["properties"]["result"]["$ref"])
+    fields = {
+        "note_id",
+        "canonical_url",
+        "kind",
+        "title",
+        "desc",
+        "author",
+        "author_id",
+        "published_at",
+        "tags",
+        "counts",
+        "video_url",
+        "files",
+    }
+    assert set(result["properties"]) == fields
+    assert set(result["required"]) == fields
+    assert result["properties"]["kind"]["enum"] == ["image", "video", "mixed"]
+    assert result["properties"]["published_at"]["anyOf"][1] == {"type": "null"}
+    assert result["properties"]["video_url"]["anyOf"][1] == {"type": "null"}
+    assert result["properties"]["files"]["items"]["$ref"] == (
+        "#/components/schemas/FileMetadata"
+    )
+    assert result["properties"]["counts"]["$ref"] == (
+        "#/components/schemas/NoteCounts"
+    )
+    counts = _component(schema, "#/components/schemas/NoteCounts")
+    assert set(counts["properties"]) == {"liked", "collected", "commented", "shared"}
+
+
+def test_read_images_result_schema():
+    schema = _schema()
+    wrapper = _component(schema, "#/components/schemas/ReadImagesJobResult")
+    assert wrapper["properties"]["kind"]["const"] == "read_images"
+    result = _component(schema, wrapper["properties"]["result"]["$ref"])
+    assert set(result["properties"]) == {"source_job_id", "images", "material"}
+    assert set(result["required"]) == {"source_job_id", "images", "material"}
+    assert result["properties"]["material"]["type"] == "string"
+    image = _component(schema, result["properties"]["images"]["items"]["$ref"])
+    assert set(image["properties"]) == {"file_id", "filename", "text", "description"}
+    assert set(image["required"]) == {"file_id", "filename", "text", "description"}
+    for field in ("file_id", "filename", "text", "description"):
+        assert image["properties"][field]["type"] == "string"

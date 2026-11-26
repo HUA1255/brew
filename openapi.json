@@ -53,6 +53,127 @@
         "title": "CollectJobRequest",
         "type": "object"
       },
+      "CollectJobResult": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "collect",
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CollectResult"
+          },
+          "status": {
+            "const": "succeeded",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status",
+          "kind",
+          "result"
+        ],
+        "title": "CollectJobResult",
+        "type": "object"
+      },
+      "CollectResult": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "author_id": {
+            "title": "Author Id",
+            "type": "string"
+          },
+          "canonical_url": {
+            "title": "Canonical Url",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/NoteCounts"
+          },
+          "desc": {
+            "title": "Desc",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileMetadata"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "image",
+              "video",
+              "mixed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "note_id": {
+            "title": "Note Id",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "tags": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Tags",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "video_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Url"
+          }
+        },
+        "required": [
+          "kind",
+          "canonical_url",
+          "title",
+          "author",
+          "published_at",
+          "tags",
+          "counts",
+          "video_url",
+          "note_id",
+          "desc",
+          "author_id",
+          "files"
+        ],
+        "title": "CollectResult",
+        "type": "object"
+      },
       "CookieUploadRequest": {
         "additionalProperties": false,
         "properties": {
@@ -319,34 +440,27 @@
         "type": "object"
       },
       "JobResultResponse": {
-        "properties": {
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
+        "description": "The result envelope, discriminated by the job ``kind``.",
+        "discriminator": {
+          "mapping": {
+            "collect": "#/components/schemas/CollectJobResult",
+            "read_images": "#/components/schemas/ReadImagesJobResult",
+            "summary": "#/components/schemas/SummaryJobResult"
           },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          },
-          "result": {
-            "additionalProperties": true,
-            "title": "Result",
-            "type": "object"
-          },
-          "status": {
-            "const": "succeeded",
-            "title": "Status",
-            "type": "string"
-          }
+          "propertyName": "kind"
         },
-        "required": [
-          "job_id",
-          "status",
-          "kind",
-          "result"
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/SummaryJobResult"
+          },
+          {
+            "$ref": "#/components/schemas/CollectJobResult"
+          },
+          {
+            "$ref": "#/components/schemas/ReadImagesJobResult"
+          }
         ],
-        "title": "JobResultResponse",
-        "type": "object"
+        "title": "JobResultResponse"
       },
       "Material": {
         "additionalProperties": false,
@@ -389,6 +503,34 @@
         "title": "ModelHealth",
         "type": "object"
       },
+      "NoteCounts": {
+        "properties": {
+          "collected": {
+            "title": "Collected",
+            "type": "integer"
+          },
+          "commented": {
+            "title": "Commented",
+            "type": "integer"
+          },
+          "liked": {
+            "title": "Liked",
+            "type": "integer"
+          },
+          "shared": {
+            "title": "Shared",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "liked",
+          "collected",
+          "commented",
+          "shared"
+        ],
+        "title": "NoteCounts",
+        "type": "object"
+      },
       "QueueHealth": {
         "properties": {
           "current_job_id": {
@@ -412,6 +554,34 @@
           "current_job_id"
         ],
         "title": "QueueHealth",
+        "type": "object"
+      },
+      "ReadImage": {
+        "properties": {
+          "description": {
+            "title": "Description",
+            "type": "string"
+          },
+          "file_id": {
+            "title": "File Id",
+            "type": "string"
+          },
+          "filename": {
+            "title": "Filename",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "file_id",
+          "filename",
+          "text",
+          "description"
+        ],
+        "title": "ReadImage",
         "type": "object"
       },
       "ReadImagesJobRequest": {
@@ -449,32 +619,59 @@
         "title": "ReadImagesJobRequest",
         "type": "object"
       },
-      "ResolveCounts": {
+      "ReadImagesJobResult": {
         "properties": {
-          "collected": {
-            "title": "Collected",
-            "type": "integer"
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
           },
-          "commented": {
-            "title": "Commented",
-            "type": "integer"
+          "kind": {
+            "const": "read_images",
+            "title": "Kind",
+            "type": "string"
           },
-          "liked": {
-            "title": "Liked",
-            "type": "integer"
+          "result": {
+            "$ref": "#/components/schemas/ReadImagesResult"
           },
-          "shared": {
-            "title": "Shared",
-            "type": "integer"
+          "status": {
+            "const": "succeeded",
+            "title": "Status",
+            "type": "string"
           }
         },
         "required": [
-          "liked",
-          "collected",
-          "commented",
-          "shared"
+          "job_id",
+          "status",
+          "kind",
+          "result"
         ],
-        "title": "ResolveCounts",
+        "title": "ReadImagesJobResult",
+        "type": "object"
+      },
+      "ReadImagesResult": {
+        "properties": {
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/ReadImage"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "material": {
+            "title": "Material",
+            "type": "string"
+          },
+          "source_job_id": {
+            "title": "Source Job Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source_job_id",
+          "images",
+          "material"
+        ],
+        "title": "ReadImagesResult",
         "type": "object"
       },
       "ResolveRequest": {
@@ -502,7 +699,7 @@
             "type": "string"
           },
           "counts": {
-            "$ref": "#/components/schemas/ResolveCounts"
+            "$ref": "#/components/schemas/NoteCounts"
           },
           "kind": {
             "enum": [
@@ -553,14 +750,14 @@
           }
         },
         "required": [
-          "platform",
           "kind",
           "canonical_url",
           "title",
           "author",
           "published_at",
           "tags",
-          "counts"
+          "counts",
+          "platform"
         ],
         "title": "ResolveResponse",
         "type": "object"
@@ -615,6 +812,60 @@
           "materials"
         ],
         "title": "SummaryJobRequest",
+        "type": "object"
+      },
+      "SummaryJobResult": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "summary",
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/SummaryResult"
+          },
+          "status": {
+            "const": "succeeded",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status",
+          "kind",
+          "result"
+        ],
+        "title": "SummaryJobResult",
+        "type": "object"
+      },
+      "SummaryResult": {
+        "properties": {
+          "markdown": {
+            "title": "Markdown",
+            "type": "string"
+          },
+          "type": {
+            "enum": [
+              "会议",
+              "口述灵感",
+              "课程讲座",
+              "视频",
+              "图文"
+            ],
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "markdown"
+        ],
+        "title": "SummaryResult",
         "type": "object"
       },
       "TextModelHealth": {

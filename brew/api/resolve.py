@@ -7,6 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
 
+from brew.api.schemas import NoteCounts, NoteMetadata
 from brew.xhs.client import PageRateLimiter, resolve_note
 
 router = APIRouter()
@@ -18,23 +19,8 @@ class ResolveRequest(BaseModel):
     url: str
 
 
-class ResolveCounts(BaseModel):
-    liked: int
-    collected: int
-    commented: int
-    shared: int
-
-
-class ResolveResponse(BaseModel):
+class ResolveResponse(NoteMetadata):
     platform: Literal["xiaohongshu"]
-    kind: Literal["image", "video", "mixed"]
-    canonical_url: str
-    title: str
-    author: str
-    published_at: str | None
-    tags: list[str]
-    counts: ResolveCounts
-    video_url: str | None = None
 
 
 @router.post("/resolve", response_model=ResolveResponse)
@@ -54,6 +40,6 @@ async def resolve(payload: ResolveRequest, request: Request) -> ResolveResponse:
         author=note.author,
         published_at=note.published_at,
         tags=note.tags,
-        counts=ResolveCounts(**note.counts),
+        counts=NoteCounts(**note.counts),
         video_url=note.video_url,
     )

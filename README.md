@@ -221,6 +221,45 @@ uv run python scripts/export_openapi.py
 
 所有错误统一为 `{"detail": "...", "error_code": "UPPER_SNAKE_CASE", "stage": "..."}`。模型失败映射为 `MODEL_UNREACHABLE` / `MODEL_UNAUTHORIZED` / `MODEL_UPSTREAM_ERROR` / `MODEL_BAD_RESPONSE`，任务标记为 `failed` 且 `retryable=true`。
 
+### 采集（collect）
+
+采集任务抓取一条小红书笔记的页面，解析元数据并下载原图；实况图连同短视频一起下载，纯视频笔记只返回 `video_url`、不下载图片。文件保存在服务端，`files` 是每个文件的元数据，可用 `GET /v1/jobs/{id}/files` 列出、用 `download_url` 下载（同一 Bearer token），保留期过后由清理任务删除。
+
+```json
+{"kind": "collect", "url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=..."}
+```
+
+结果（`{job_id, status, kind, result}` 包装内）：
+
+```json
+{
+  "note_id": "68a1b2c3d4e5f60718293a4b",
+  "canonical_url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=...",
+  "kind": "image",
+  "title": "周末散步",
+  "desc": "沿着河边走了一圈",
+  "author": "小林",
+  "author_id": "5f1a2b3c4d5e6f708192a3b4",
+  "published_at": "2025-11-24T16:00:00+00:00",
+  "tags": ["散步", "城市"],
+  "counts": {"liked": 1200, "collected": 34, "commented": 0, "shared": 3},
+  "video_url": null,
+  "files": [
+    {
+      "id": "…",
+      "filename": "01.jpg",
+      "content_type": "image/jpeg",
+      "size_bytes": 183240,
+      "sha256": "…",
+      "created_at": "2025-11-26T08:00:00+00:00",
+      "download_url": "/v1/jobs/<job_id>/files/<file_id>/content"
+    }
+  ]
+}
+```
+
+`result.kind` 是笔记类型（`image` / `video` / `mixed`），不是任务类型。图片按 `imageList` 顺序下载，文件名形如 `01.jpg`；实况图的视频文件名带 `-live`（如 `01-live.mp4`）。纯视频笔记的 `files` 为空数组，视频地址在 `video_url`。`files` 与 `GET /v1/jobs/{id}/files` 的 `items` 一致。
+
 ### 读图（read_images）
 
 读图任务把某次采集得到的图片交给云端视觉模型，逐张读出图片上的文字并概述内容。读图使用 `BREW_VISION_MODEL`，默认 `qwen-vl-max`；它必须是 opencode go 网关支持视觉输入的模型（可用 `BREW_VISION_MODEL` 换成网关上可用的其他视觉模型）。读图在云端完成，不使用本地 GPU。

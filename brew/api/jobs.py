@@ -7,8 +7,10 @@ from pathlib import Path
 from typing import Annotated, Any, Literal, Union
 
 from fastapi import APIRouter, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator
 
+from brew.api.files import FileMetadata
+from brew.api.schemas import NoteMetadata
 from brew.errors import ApiError
 from brew.jobs import SUPPORTED_KINDS, TERMINAL_STATUSES
 from brew.store import JobStore
@@ -113,11 +115,63 @@ class JobListResponse(BaseModel):
     total: int
 
 
-class JobResultResponse(BaseModel):
+class SummaryResult(BaseModel):
+    type: SummaryType
+    markdown: str
+
+
+class CollectResult(NoteMetadata):
+    note_id: str
+    desc: str
+    author_id: str
+    # Always present in the collect payload, unlike the resolve response.
+    video_url: str | None
+    files: list[FileMetadata]
+
+
+class ReadImage(BaseModel):
+    file_id: str
+    filename: str
+    text: str
+    description: str
+
+
+class ReadImagesResult(BaseModel):
+    source_job_id: str
+    images: list[ReadImage]
+    material: str
+
+
+class SummaryJobResult(BaseModel):
     job_id: str
     status: Literal["succeeded"]
-    kind: str
-    result: dict[str, Any]
+    kind: Literal["summary"]
+    result: SummaryResult
+
+
+class CollectJobResult(BaseModel):
+    job_id: str
+    status: Literal["succeeded"]
+    kind: Literal["collect"]
+    result: CollectResult
+
+
+class ReadImagesJobResult(BaseModel):
+    job_id: str
+    status: Literal["succeeded"]
+    kind: Literal["read_images"]
+    result: ReadImagesResult
+
+
+class JobResultResponse(
+    RootModel[
+        Annotated[
+            Union[SummaryJobResult, CollectJobResult, ReadImagesJobResult],
+            Field(discriminator="kind"),
+        ]
+    ]
+):
+    """The result envelope, discriminated by the job ``kind``."""
 
 
 def _store(request: Request) -> JobStore:

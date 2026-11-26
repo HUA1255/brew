@@ -38,6 +38,8 @@ SETTINGS_KEYS = (
     "BREW_OPENCODE_API_KEY",
     "BREW_SUMMARY_MODEL",
     "BREW_VISION_MODEL",
+    "BREW_RETENTION_DAYS",
+    "BREW_XHS_MIN_INTERVAL",
     "BREW_HOST",
     "BREW_PORT",
     "BREW_GIT_COMMIT",
@@ -166,6 +168,128 @@ def test_dry_run_warns_when_port_is_already_listening(tmp_path: Path) -> None:
     assert result.returncode == 0, output
     assert f"Port:      {port}" in output
     assert f"Port check: {port} is already listening" in output
+    assert not root.exists()
+
+
+@requires_windows
+def test_dry_run_writes_default_model_settings(tmp_path: Path) -> None:
+    """A fresh install records the built-in models, retention and throttle."""
+    root = tmp_path / "BrewRoot"
+
+    result = _run_dry_run("-Root", str(root))
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "BREW_OPENCODE_BASE=https://opencode.ai" in output
+    assert "BREW_SUMMARY_MODEL=deepseek-v4.1-flash" in output
+    assert "BREW_VISION_MODEL=qwen-vl-max" in output
+    assert "BREW_RETENTION_DAYS=30" in output
+    assert "BREW_XHS_MIN_INTERVAL=6.0" in output
+    assert not root.exists()
+
+
+@requires_windows
+def test_dry_run_accepts_model_overrides(tmp_path: Path) -> None:
+    """Command-line parameters become the planned settings values (#14)."""
+    root = tmp_path / "BrewRoot"
+
+    result = _run_dry_run(
+        "-Root",
+        str(root),
+        "-SummaryModel",
+        "summary-x",
+        "-VisionModel",
+        "vision-y",
+        "-OpencodeBase",
+        "https://gateway.example",
+        "-RetentionDays",
+        "7",
+        "-XhsMinInterval",
+        "2.5",
+    )
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "BREW_OPENCODE_BASE=https://gateway.example" in output
+    assert "BREW_SUMMARY_MODEL=summary-x" in output
+    assert "BREW_VISION_MODEL=vision-y" in output
+    assert "BREW_RETENTION_DAYS=7" in output
+    assert "BREW_XHS_MIN_INTERVAL=2.5" in output
+    assert not root.exists()
+
+
+@requires_windows
+def test_dry_run_preserves_existing_model_settings(tmp_path: Path) -> None:
+    """An upgrade without model parameters keeps the settings file values."""
+    root = tmp_path / "BrewRoot"
+    settings_file = tmp_path / "existing-settings.env"
+    settings_file.write_text(
+        "BREW_SUMMARY_MODEL=file-summary\n"
+        "BREW_VISION_MODEL=file-vision\n"
+        "BREW_OPENCODE_BASE=https://file.example\n"
+        "BREW_RETENTION_DAYS=9\n"
+        "BREW_XHS_MIN_INTERVAL=1.5\n",
+        encoding="utf-8",
+    )
+
+    result = _run_dry_run(
+        "-Root", str(root), "-SettingsPath", str(settings_file)
+    )
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "BREW_OPENCODE_BASE=https://file.example" in output
+    assert "BREW_SUMMARY_MODEL=file-summary" in output
+    assert "BREW_VISION_MODEL=file-vision" in output
+    assert "BREW_RETENTION_DAYS=9" in output
+    assert "BREW_XHS_MIN_INTERVAL=1.5" in output
+    assert not root.exists()
+
+
+@requires_windows
+def test_dry_run_cli_model_overrides_settings_file(tmp_path: Path) -> None:
+    """Explicit parameters win over values already in settings.env (#14)."""
+    root = tmp_path / "BrewRoot"
+    settings_file = tmp_path / "existing-settings.env"
+    settings_file.write_text(
+        "BREW_SUMMARY_MODEL=file-summary\n"
+        "BREW_VISION_MODEL=file-vision\n",
+        encoding="utf-8",
+    )
+
+    result = _run_dry_run(
+        "-Root",
+        str(root),
+        "-SettingsPath",
+        str(settings_file),
+        "-SummaryModel",
+        "cli-summary",
+        "-VisionModel",
+        "cli-vision",
+    )
+
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "BREW_SUMMARY_MODEL=cli-summary" in output
+    assert "BREW_VISION_MODEL=cli-vision" in output
+    assert "BREW_SUMMARY_MODEL=file-summary" not in output
+    assert "BREW_VISION_MODEL=file-vision" not in output
+    assert not root.exists()
+
+
+@requires_windows
+def test_dry_run_rejects_invalid_retention_and_interval(tmp_path: Path) -> None:
+    root = tmp_path / "BrewRoot"
+
+    result = _run_dry_run("-Root", str(root), "-RetentionDays", "0")
+    output = _combined_output(result)
+    assert result.returncode != 0, output
+    assert "-RetentionDays must be 1 or more" in output
+
+    result = _run_dry_run("-Root", str(root), "-XhsMinInterval", "-1")
+    output = _combined_output(result)
+    assert result.returncode != 0, output
+    assert "-XhsMinInterval must be a number of seconds, zero or more" in output
     assert not root.exists()
 
 

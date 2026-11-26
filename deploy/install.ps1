@@ -50,6 +50,30 @@
 .PARAMETER SettingsPath
     Machine settings file. Default <Root>\secrets\settings.env.
 
+.PARAMETER SummaryModel
+    Text model for summaries and type detection, written as
+    BREW_SUMMARY_MODEL. Default deepseek-v4.1-flash. An upgrade keeps the
+    value already present in the settings file.
+
+.PARAMETER VisionModel
+    Vision model for image reading, written as BREW_VISION_MODEL. Default
+    qwen-vl-max. An upgrade keeps the value already present in the settings
+    file.
+
+.PARAMETER OpencodeBase
+    opencode go gateway base URL, written as BREW_OPENCODE_BASE. Default
+    https://opencode.ai. An upgrade keeps the value already present in the
+    settings file.
+
+.PARAMETER RetentionDays
+    Days to keep collected data, written as BREW_RETENTION_DAYS. Default 30.
+    An upgrade keeps the value already present in the settings file.
+
+.PARAMETER XhsMinInterval
+    Minimum seconds between XHS requests, written as
+    BREW_XHS_MIN_INTERVAL. Default 6.0. An upgrade keeps the value already
+    present in the settings file.
+
 .PARAMETER WinSwSource
     Local WinSW-x64.exe (v2.12.0) to use instead of downloading it.
 
@@ -71,6 +95,9 @@
 
 .EXAMPLE
     .\deploy\install.ps1 -Root D:\Brew -Port 17498 -GitRemote https://github.com/HUA1255/brew.git -Tag v1.0.0
+
+.EXAMPLE
+    .\deploy\install.ps1 -VisionModel deepseek-v4.1-flash -SummaryModel deepseek-v4.1-flash
 #>
 [CmdletBinding()]
 param(
@@ -82,6 +109,11 @@ param(
     [string]$GitRemote,
     [string]$Tag,
     [string]$SettingsPath,
+    [string]$SummaryModel,
+    [string]$VisionModel,
+    [string]$OpencodeBase,
+    [int]$RetentionDays,
+    [double]$XhsMinInterval,
     [string]$WinSwSource,
     [int]$HealthTimeoutSeconds = 180,
     [switch]$Force,
@@ -753,6 +785,33 @@ function Show-FailureContext {
     }
 }
 
+function Set-EffectiveSetting {
+    <#
+    Apply the installer precedence for one settings key:
+    explicit parameter > value already in the settings file > built-in default.
+    An unbound parameter never overwrites an existing value.
+    #>
+    param(
+        [Parameter(Mandatory = $true)][System.Collections.Specialized.OrderedDictionary]$Values,
+        [Parameter(Mandatory = $true)][string]$Key,
+        [Parameter(Mandatory = $true)][string]$Parameter,
+        [bool]$Bound,
+        [string]$Override,
+        [Parameter(Mandatory = $true)][string]$Default
+    )
+
+    if ($Bound) {
+        if ([string]::IsNullOrWhiteSpace($Override)) {
+            throw "-$Parameter needs a non-empty value."
+        }
+        $Values[$Key] = $Override.Trim()
+        return
+    }
+    if (-not $Values.Contains($Key) -or [string]::IsNullOrWhiteSpace([string]($Values[$Key]))) {
+        $Values[$Key] = $Default
+    }
+}
+
 function Show-SettingsPlan {
     param(
         [System.Collections.Specialized.OrderedDictionary]$Values,
@@ -1009,14 +1068,32 @@ foreach ($key in $managedValues.Keys) {
     $settings[$key] = $managedValues[$key]
 }
 
-if (-not $settings.Contains('BREW_OPENCODE_BASE') -or [string]::IsNullOrWhiteSpace([string]($settings['BREW_OPENCODE_BASE']))) {
-    $settings['BREW_OPENCODE_BASE'] = 'https://opencode.ai'
+Set-EffectiveSetting -Values $settings -Key 'BREW_OPENCODE_BASE' -Parameter 'OpencodeBase' `
+    -Bound $PSBoundParameters.ContainsKey('OpencodeBase') -Override $OpencodeBase `
+    -Default 'https://opencode.ai'
+Set-EffectiveSetting -Values $settings -Key 'BREW_SUMMARY_MODEL' -Parameter 'SummaryModel' `
+    -Bound $PSBoundParameters.ContainsKey('SummaryModel') -Override $SummaryModel `
+    -Default 'deepseek-v4.1-flash'
+Set-EffectiveSetting -Values $settings -Key 'BREW_VISION_MODEL' -Parameter 'VisionModel' `
+    -Bound $PSBoundParameters.ContainsKey('VisionModel') -Override $VisionModel `
+    -Default 'qwen-vl-max'
+if ($PSBoundParameters.ContainsKey('RetentionDays')) {
+    if ($RetentionDays -lt 1) {
+        throw '-RetentionDays must be 1 or more.'
+    }
+    $settings['BREW_RETENTION_DAYS'] = [string]$RetentionDays
 }
-if (-not $settings.Contains('BREW_SUMMARY_MODEL') -or [string]::IsNullOrWhiteSpace([string]($settings['BREW_SUMMARY_MODEL']))) {
-    $settings['BREW_SUMMARY_MODEL'] = 'deepseek-v4.1-flash'
+elseif (-not $settings.Contains('BREW_RETENTION_DAYS') -or [string]::IsNullOrWhiteSpace([string]($settings['BREW_RETENTION_DAYS']))) {
+    $settings['BREW_RETENTION_DAYS'] = '30'
 }
-if (-not $settings.Contains('BREW_VISION_MODEL') -or [string]::IsNullOrWhiteSpace([string]($settings['BREW_VISION_MODEL']))) {
-    $settings['BREW_VISION_MODEL'] = 'qwen-vl-max'
+if ($PSBoundParameters.ContainsKey('XhsMinInterval')) {
+    if ([double]::IsNaN($XhsMinInterval) -or [double]::IsInfinity($XhsMinInterval) -or $XhsMinInterval -lt 0) {
+        throw '-XhsMinInterval must be a number of seconds, zero or more.'
+    }
+    $settings['BREW_XHS_MIN_INTERVAL'] = $XhsMinInterval.ToString([System.Globalization.CultureInfo]::InvariantCulture)
+}
+elseif (-not $settings.Contains('BREW_XHS_MIN_INTERVAL') -or [string]::IsNullOrWhiteSpace([string]($settings['BREW_XHS_MIN_INTERVAL']))) {
+    $settings['BREW_XHS_MIN_INTERVAL'] = '6.0'
 }
 
 $tokenWasPresent = $settings.Contains('BREW_API_TOKEN') -and -not [string]::IsNullOrWhiteSpace([string]($settings['BREW_API_TOKEN']))

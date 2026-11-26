@@ -73,7 +73,7 @@ DryRun 不会打印 `BREW_API_TOKEN` / `BREW_OPENCODE_API_KEY` 的值，只会�
 
 ```powershell
 $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 settings 文件
-.\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git
+.\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -VisionModel deepseek-v4.1-flash
 ```
 
 可选参数：
@@ -81,9 +81,13 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 - `-Tag v0.1.0`：检出指定 tag；不传时全新克隆留在远端默认分支，已有 checkout 更新到 `origin/HEAD`。
 - `-Root` / `-Port` / `-BindAddress` / `-ServiceName`：默认 `C:\Brew` / `17498` / `0.0.0.0` / `Brew`。
 - `-SettingsPath`：默认 `<root>\secrets\settings.env`。
+- `-SummaryModel` / `-VisionModel` / `-OpencodeBase`：摘要/类型判断模型、读图模型、模型网关地址，默认 `deepseek-v4.1-flash` / `qwen-vl-max` / `https://opencode.ai`。视觉模型必须支持图片输入。
+- `-RetentionDays` / `-XhsMinInterval`：数据保留天数和小红书请求最小间隔（秒），默认 `30` / `6.0`。
 - `-WinSwSource`：用本地的 WinSW-x64.exe（2.12.0）代替下载；下载会校验 SHA256。
 - `-HealthTimeoutSeconds`：启动后等待 `/v1/health` 的秒数，默认 180。
 - `-Force`：允许替换不是 git checkout 的 `<root>\app` 目录。
+
+模型、网关、保留期和间隔的优先级：**命令行参数 > 已有 `settings.env` > 内置默认值**。升级时不传这些参数就保留文件里的现有值；`-DryRun` 会打印最终将写入的值。
 
 安装脚本按顺序做这些事：
 
@@ -92,7 +96,7 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 3. 停止并移除旧的 `Brew` 服务（如果存在）。
 4. `git clone` / 更新 `<root>\app`，需要时检出 `-Tag`。
 5. 在 `<root>\app` 里以 `UV_PROJECT_ENVIRONMENT=<root>\venv` 运行 `uv sync --frozen`，解释器为 `<root>\venv\Scripts\python.exe`。
-6. 读取/合并 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
+6. 读取/合并 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；模型、网关、保留期和间隔按参数 > 文件 > 默认值取值；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
 7. 把 `secrets` 目录 ACL 收紧到 SYSTEM + Administrators。
 8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量只注入 `BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
 9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。
@@ -105,7 +109,7 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 .\deploy\install.ps1 -Tag v0.2.0
 ```
 
-脚本会停服务、更新 checkout、重新 `uv sync --frozen`、保留现有 token/key、刷新 `BREW_GIT_COMMIT`、重启服务并做健康检查。不传 `-Tag` 时更新到远端默认分支。
+脚本会停服务、更新 checkout、重新 `uv sync --frozen`、保留现有 token/key 和模型配置、刷新 `BREW_GIT_COMMIT`、重启服务并做健康检查。不传 `-Tag` 时更新到远端默认分支。
 
 ### 卸载
 

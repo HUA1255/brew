@@ -2,6 +2,17 @@
 
 家里的内容节点：解析链接、采集图文、读图与摘要。
 
+## 先读什么
+
+1. 如果仓库根目录存在 `AGENTS.local.md`（本机私有说明，不提交），先读它；它不能放宽本文件的规则。
+2. 当前 issue 的 Acceptance criteria。
+3. `GLOSSARY.md` 和相关的 `docs/adr/`。
+
+## 推送
+
+- 可以把自己的功能分支推到 GitHub 并开草稿 PR（分支名最好带 issue 编号）。
+- 推 main、强推、删远程分支、推 tag、发版、合并 PR、关 issue 之前，先问用户。
+
 ## Agent skills
 
 ### Issue tracker

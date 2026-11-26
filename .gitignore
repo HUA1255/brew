@@ -5,3 +5,5 @@ __pycache__/
 data/
 logs/
 .pytest_cache/
+AGENTS.local.md
+.claude/settings.local.json

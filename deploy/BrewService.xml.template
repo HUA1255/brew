@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  WinSW service definition for Brew.
+  deploy/install.ps1 replaces the {{...}} placeholders and writes the result
+  next to the WinSW executable as <root>\secrets\winsw\BrewService.xml.
+  The generated file contains no secrets: it only points the process at
+  BREW_SETTINGS_FILE (<root>\secrets\settings.env), where the Bearer token
+  and the model API key live. Never commit the generated file.
+-->
+<service>
+  <id>{{SERVICE_ID}}</id>
+  <name>{{SERVICE_NAME}}</name>
+  <description>{{SERVICE_DESCRIPTION}}</description>
+
+  <executable>{{PYTHON_EXE}}</executable>
+  <arguments>{{SERVER_ARGUMENTS}}</arguments>
+  <workingdirectory>{{WORKING_DIRECTORY}}</workingdirectory>
+
+  <!-- Runs as LocalSystem (no <serviceaccount>). Automatic start means the
+       service comes up at boot without anybody logging in. -->
+  <startmode>Automatic</startmode>
+  <stoptimeout>20 sec</stoptimeout>
+
+  <!-- WinSW restarts the process after 5 seconds when it crashes; resetfailure
+       clears the failure counter after an hour. The application writes its own
+       rotating UTF-8 log below <root>\logs; this log captures stdout/stderr
+       from before the application has configured logging. -->
+  <onfailure action="restart" delay="5 sec"/>
+  <resetfailure>1 hour</resetfailure>
+  <logpath>{{LOG_DIRECTORY}}</logpath>
+  <log mode="roll-by-size">
+    <sizeThreshold>10240</sizeThreshold>
+    <keepFiles>8</keepFiles>
+  </log>
+
+  <env name="PYTHONUTF8" value="1"/>
+  <env name="PYTHONIOENCODING" value="utf-8"/>
+{{SERVICE_ENV}}
+</service>

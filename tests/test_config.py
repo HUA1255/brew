@@ -1,0 +1,147 @@
+"""Settings: required env vars, defaults and the settings.env file."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import pytest
+
+from brew.config import Settings
+
+
+def _clear_brew_env(monkeypatch):
+    for key in list(os.environ):
+        if key.startswith("BREW_"):
+            monkeypatch.delenv(key, raising=False)
+
+
+def test_missing_required_env_vars_raise(monkeypatch):
+    _clear_brew_env(monkeypatch)
+    with pytest.raises(RuntimeError) as excinfo:
+        Settings.from_env()
+
+    message = str(excinfo.value)
+    assert message.startswith("缺少环境变量")
+    for name in ("BREW_API_TOKEN", "BREW_DATA_DIR", "BREW_OPENCODE_API_KEY"):
+        assert name in message
+
+
+def test_from_env_applies_defaults_and_derived_paths(monkeypatch, tmp_path):
+    _clear_brew_env(monkeypatch)
+    data_dir = tmp_path / "data"
+    monkeypatch.setenv("BREW_API_TOKEN", "tok")
+    monkeypatch.setenv("BREW_DATA_DIR", str(data_dir))
+    monkeypatch.setenv("BREW_OPENCODE_API_KEY", "key")
+
+    settings = Settings.from_env()
+
+    assert settings.api_token == "tok"
+    assert settings.opencode_api_key == "key"
+    assert settings.data_dir == data_dir
+    assert settings.secrets_dir == tmp_path / "secrets"
+    assert settings.db_path == data_dir / "brew.db"
+    assert settings.cookie_file == tmp_path / "secrets" / "xiaohongshu-cookies.txt"
+    assert settings.log_dir == tmp_path / "logs"
+    assert settings.opencode_base == "https://opencode.ai"
+    assert settings.summary_model == "deepseek-v4.1-flash"
+    assert settings.vision_model == "qwen-vl-max"
+    assert settings.http_timeout == 120.0
+    assert settings.retention_days == 30
+    assert settings.xhs_min_interval == 6.0
+    assert settings.retention_interval == 3600.0
+    assert settings.host == "0.0.0.0"
+    assert settings.port == 17498
+    assert settings.commit is None
+
+
+def test_retention_interval_env_var_keeps_its_name(monkeypatch, tmp_path):
+    _clear_brew_env(monkeypatch)
+    monkeypatch.setenv("BREW_API_TOKEN", "tok")
+    monkeypatch.setenv("BREW_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("BREW_OPENCODE_API_KEY", "key")
+    monkeypatch.setenv("BREW_RETENTION_INTERVAL", "120")
+
+    settings = Settings.from_env()
+
+    assert settings.retention_interval == 120.0
+
+
+def test_settings_file_fills_missing_keys_and_env_wins(monkeypatch, tmp_path):
+    _clear_brew_env(monkeypatch)
+    data_dir = tmp_path / "data"
+    settings_file = tmp_path / "settings.env"
+    settings_file.write_text(
+        "\n".join(
+            [
+                "# comment",
+                'BREW_API_TOKEN="file-token"',
+                f"BREW_DATA_DIR={data_dir.as_posix()}",
+                "BREW_OPENCODE_API_KEY=file-key",
+                "BREW_PORT=18001",
+                "BREW_HTTP_TIMEOUT=42.5",
+                "",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BREW_SETTINGS_FILE", str(settings_file))
+    monkeypatch.setenv("BREW_API_TOKEN", "env-token")
+
+    settings = Settings.from_env()
+
+    assert settings.api_token == "env-token"
+    assert settings.opencode_api_key == "file-key"
+    assert settings.data_dir == data_dir
+    assert settings.port == 18001
+    assert settings.http_timeout == 42.5
+
+
+def test_root_secrets_settings_file_is_the_fallback(monkeypatch, tmp_path):
+    _clear_brew_env(monkeypatch)
+    secrets = tmp_path / "secrets"
+    secrets.mkdir()
+    data_dir = tmp_path / "data"
+    (secrets / "settings.env").write_text(
+        f"BREW_API_TOKEN=from-root\nBREW_DATA_DIR={data_dir.as_posix()}\n"
+        "BREW_OPENCODE_API_KEY=root-key\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("BREW_ROOT", str(tmp_path))
+
+    settings = Settings.from_env()
+
+    assert settings.api_token == "from-root"
+    assert settings.opencode_api_key == "root-key"
+    assert settings.data_dir == data_dir
+
+
+def test_for_openapi_does_not_read_the_environment(monkeypatch):
+    _clear_brew_env(monkeypatch)
+    settings = Settings.for_openapi()
+    assert settings.api_token
+    assert settings.opencode_api_key
+    assert settings.data_dir == Path("data")
+    assert settings.port == 17498
+
+
+def test_settings_can_be_built_from_the_contract_fields_alone(tmp_path):
+    settings = Settings(
+        api_token="tok",
+        data_dir=tmp_path / "data",
+        secrets_dir=tmp_path / "secrets",
+        db_path=tmp_path / "data" / "brew.db",
+        cookie_file=tmp_path / "secrets" / "cookies.txt",
+        opencode_base="https://opencode.ai",
+        opencode_api_key="key",
+        summary_model="deepseek-v4.1-flash",
+        vision_model="qwen-vl-max",
+        http_timeout=120.0,
+        retention_days=30,
+        xhs_min_interval=6.0,
+        retention_interval=3600.0,
+        host="0.0.0.0",
+        port=17498,
+        commit=None,
+    )
+    assert settings.log_dir is None

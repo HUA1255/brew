@@ -3,13 +3,18 @@
 from __future__ import annotations
 
 import base64
+import io
 import time
 from dataclasses import replace
 from pathlib import Path
 
+import pillow_heif
 import pytest
+from PIL import Image
 
 from helpers import AUTH, UNKNOWN_JOB_ID, material, submit, wait_for, wait_terminal
+
+pillow_heif.register_heif_opener()
 
 SAMPLES = Path(__file__).parent / "samples" / "xhs"
 
@@ -46,6 +51,13 @@ PNG = b"\x89PNG\r\n\x1a\nfake-png-payload"
 WEBP = b"RIFF\x00\x00\x00\x00WEBPfake-webp-payload"
 AVIF = b"\x00\x00\x00 ftypaviffake-avif-payload"
 MP4 = b"\x00\x00\x00\x18ftypmp42fake-mp4-payload"
+
+
+def heic_payload() -> bytes:
+    """A real HEIC image, like the one Xiaohongshu serves for some notes."""
+    buffer = io.BytesIO()
+    Image.new("RGB", (48, 72), (200, 40, 40)).save(buffer, format="HEIF")
+    return buffer.getvalue()
 
 READ_PROMPT = (
     "你是读图助手。请读出图片上的文字，并概述图片内容。\n"
@@ -135,18 +147,24 @@ def test_read_images_reads_text_in_stored_image_order(
             "filename": "01.jpg",
             "text": "第一张：周末散步",
             "description": "河边小路的照片",
+            "error_code": None,
+            "error": None,
         },
         {
             "file_id": files[1]["id"],
             "filename": "02.png",
             "text": "",
             "description": "一张城市夜景",
+            "error_code": None,
+            "error": None,
         },
         {
             "file_id": files[2]["id"],
             "filename": "03.webp",
             "text": "第三张文字",
             "description": "书店一角",
+            "error_code": None,
+            "error": None,
         },
     ]
     assert result["material"] == (
@@ -327,7 +345,8 @@ def test_vision_model_failure_is_retryable(
     assert job["retryable"] is True
     assert result.status_code == 409
     assert result.json()["error_code"] == "JOB_NOT_SUCCEEDED"
-    assert len(fake_model.vision_requests) == 1
+    # Every image is attempted; only "all of them failed" fails the job.
+    assert len(fake_model.vision_requests) == 3
 
 
 @pytest.mark.parametrize(
@@ -366,6 +385,120 @@ def test_vision_failure_detail_names_the_read_image_purpose(
     assert job["error_code"] == "MODEL_UPSTREAM_ERROR"
     assert "读图失败" in job["error"]
     assert "摘要失败" not in job["error"]
+
+
+def test_one_failed_image_does_not_fail_the_job(start, fake_fetcher, fake_model):
+    with start() as client:
+        collect, files = collect_images(client, fake_fetcher)
+        fake_model.vision_modes = ["400", "ok", "ok"]
+        fake_model.vision_replies = [VISION_REPLIES[1], VISION_REPLIES[2]]
+        job_id = submit_read(client, collect["id"]).json()["id"]
+        job = wait_terminal(client, job_id)
+        body = client.get(f"/v1/jobs/{job_id}/result", headers=AUTH).json()
+
+    assert job["status"] == "succeeded"
+    assert job["error"] is None
+    images = body["result"]["images"]
+    assert images[0]["file_id"] == files[0]["id"]
+    assert images[0]["text"] == ""
+    assert images[0]["description"] == ""
+    assert images[0]["error_code"] == "MODEL_UPSTREAM_ERROR"
+    assert "fake upstream error" in images[0]["error"]
+    assert [image["text"] for image in images[1:]] == ["", "第三张文字"]
+    assert [image["error_code"] for image in images[1:]] == [None, None]
+    # Only the readable images make it into the material, renumbered 1..N.
+    assert body["result"]["material"] == (
+        "## 图 1\n文字：\n内容：一张城市夜景\n\n"
+        "## 图 2\n文字：第三张文字\n内容：书店一角"
+    )
+
+
+def test_heic_image_is_converted_to_jpeg_before_the_vision_call(
+    start, fake_fetcher, fake_model
+):
+    heic = heic_payload()
+    with start() as client:
+        collect, files = collect_images(
+            client,
+            fake_fetcher,
+            payloads=[heic, PNG, WEBP],
+            content_types=["image/heic", "image/png", "image/webp"],
+        )
+        assert [item["filename"] for item in files] == [
+            "01.heic",
+            "02.png",
+            "03.webp",
+        ]
+        fake_model.vision_replies = list(VISION_REPLIES)
+        job_id = submit_read(client, collect["id"]).json()["id"]
+        job = wait_terminal(client, job_id)
+        body = client.get(f"/v1/jobs/{job_id}/result", headers=AUTH).json()
+
+    assert job["status"] == "succeeded"
+    assert [image["text"] for image in body["result"]["images"]] == [
+        "第一张：周末散步",
+        "",
+        "第三张文字",
+    ]
+    urls = [
+        request["json"]["messages"][1]["content"][1]["image_url"]["url"]
+        for request in fake_model.vision_requests
+    ]
+    assert urls[0].startswith("data:image/jpeg;base64,")
+    assert base64.b64decode(urls[0].split(",", 1)[1]).startswith(b"\xff\xd8\xff")
+    # Supported formats within the size limit are passed through unchanged.
+    assert urls[1].startswith("data:image/png;base64,")
+    assert urls[2].startswith("data:image/webp;base64,")
+
+
+def test_undecodable_image_is_marked_while_other_images_succeed(
+    start, fake_fetcher, fake_model
+):
+    with start() as client:
+        collect, _ = collect_images(
+            client,
+            fake_fetcher,
+            payloads=[b"not a heic image", JPEG, WEBP],
+            content_types=["image/heic", "image/jpeg", "image/webp"],
+        )
+        fake_model.vision_replies = [VISION_REPLIES[0], VISION_REPLIES[2]]
+        job_id = submit_read(client, collect["id"]).json()["id"]
+        job = wait_terminal(client, job_id)
+        body = client.get(f"/v1/jobs/{job_id}/result", headers=AUTH).json()
+
+    assert job["status"] == "succeeded"
+    images = body["result"]["images"]
+    assert images[0]["error_code"] == "INVALID_IMAGE"
+    assert "图片无法解码" in images[0]["error"]
+    assert [image["text"] for image in images[1:]] == [
+        "第一张：周末散步",
+        "第三张文字",
+    ]
+    assert body["result"]["material"].startswith(
+        "## 图 1\n文字：第一张：周末散步"
+    )
+
+
+def test_all_images_undecodable_fails_non_retryable(
+    start, fake_fetcher, fake_model
+):
+    with start() as client:
+        collect, _ = collect_images(
+            client,
+            fake_fetcher,
+            payloads=[b"bad-1", b"bad-2", b"bad-3"],
+            content_types=["image/heic", "image/heic", "image/heic"],
+        )
+        job_id = submit_read(client, collect["id"]).json()["id"]
+        job = wait_terminal(client, job_id)
+        retry = client.post(f"/v1/jobs/{job_id}/retry", headers=AUTH)
+
+    assert job["status"] == "failed"
+    assert job["error_code"] == "INVALID_IMAGE"
+    assert job["retryable"] is False
+    assert "所有图片都读取失败" in job["error"]
+    assert retry.status_code == 409
+    assert retry.json()["error_code"] == "JOB_NOT_RETRYABLE"
 
 
 def test_missing_image_file_fails_job_non_retryable(
@@ -431,8 +564,8 @@ def test_retry_after_vision_failure_rereads_every_image(
         "",
         "第三张文字",
     ]
-    # One failed image call, then a full rerun of all three images.
-    assert len(fake_model.vision_requests) == 4
+    # All three images failed on the first run, then a full rerun of all three.
+    assert len(fake_model.vision_requests) == 6
 
 
 def test_unknown_source_job_is_404(start):

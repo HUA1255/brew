@@ -134,6 +134,10 @@ class ReadImage(BaseModel):
     filename: str
     text: str
     description: str
+    # Set only when this one image failed; text/description stay empty and
+    # the rest of the images are still returned (ticket #25).
+    error_code: str | None = None
+    error: str | None = None
 
 
 class ReadImagesResult(BaseModel):

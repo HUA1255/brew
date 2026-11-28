@@ -27,6 +27,7 @@ from brew.summary import (
 from brew.vision import (
     READ_PROMPT,
     READ_SYSTEM,
+    ImageConversionError,
     build_material,
     image_data_url,
     parse_vision_reply,
@@ -300,6 +301,7 @@ class Worker:
         if not file_ids:
             raise ApiError(422, "没有可读的图片", "INVALID_REQUEST", "validation")
         images: list[dict] = []
+        failures: list[LLMError] = []
         async with LLMClient(
             self._settings.opencode_base,
             self._settings.opencode_api_key,
@@ -322,33 +324,69 @@ class Worker:
                         404, "文件不存在", "FILE_NOT_FOUND", "file"
                     ) from exc
 
-                reply = await client.complete_vision(
-                    READ_PROMPT,
-                    image_data_url(record, payload),
-                    system=READ_SYSTEM,
-                    temperature=0.0,
-                )
-                parsed = parse_vision_reply(reply)
-                if parsed is None:
-                    raise LLMError(
-                        "MODEL_BAD_RESPONSE",
-                        "读图模型返回的 JSON 看不懂（缺少 text/description）",
+                try:
+                    reply = await client.complete_vision(
+                        READ_PROMPT,
+                        image_data_url(record, payload),
+                        system=READ_SYSTEM,
+                        temperature=0.0,
                     )
-                text, description = parsed
-                images.append(
-                    {
-                        "file_id": record.id,
-                        "filename": record.filename,
-                        "text": text,
-                        "description": description,
-                    }
-                )
+                    parsed = parse_vision_reply(reply)
+                    if parsed is None:
+                        raise LLMError(
+                            "MODEL_BAD_RESPONSE",
+                            "读图模型返回的 JSON 看不懂（缺少 text/description）",
+                        )
+                except ImageConversionError as exc:
+                    failure = LLMError("INVALID_IMAGE", str(exc))
+                    images.append(self._failed_image(record, failure))
+                    failures.append(failure)
+                except LLMError as exc:
+                    # One unreadable image must not throw away the other
+                    # images' results; the job fails only when every image
+                    # failed.
+                    images.append(self._failed_image(record, exc))
+                    failures.append(exc)
+                else:
+                    text, description = parsed
+                    images.append(
+                        {
+                            "file_id": record.id,
+                            "filename": record.filename,
+                            "text": text,
+                            "description": description,
+                            "error_code": None,
+                            "error": None,
+                        }
+                    )
                 self._store.advance(
                     job.id, READ_STAGE, 0.2 + 0.8 * position / len(file_ids)
                 )
+
+        if (
+            self._job_is_running(job.id)
+            and images
+            and all(image["error_code"] for image in images)
+        ):
+            first = failures[0]
+            raise LLMError(
+                first.error_code,
+                f"所有图片都读取失败（{len(images)} 张）：{first.detail}",
+            )
 
         return {
             "source_job_id": source_job_id,
             "images": images,
             "material": build_material(images),
+        }
+
+    @staticmethod
+    def _failed_image(record, failure: LLMError) -> dict:
+        return {
+            "file_id": record.id,
+            "filename": record.filename,
+            "text": "",
+            "description": "",
+            "error_code": failure.error_code,
+            "error": failure.detail,
         }

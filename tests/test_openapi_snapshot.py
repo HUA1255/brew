@@ -196,7 +196,19 @@ def test_read_images_result_schema():
     assert set(result["required"]) == {"source_job_id", "images", "material"}
     assert result["properties"]["material"]["type"] == "string"
     image = _component(schema, result["properties"]["images"]["items"]["$ref"])
-    assert set(image["properties"]) == {"file_id", "filename", "text", "description"}
+    assert set(image["properties"]) == {
+        "file_id",
+        "filename",
+        "text",
+        "description",
+        "error_code",
+        "error",
+    }
     assert set(image["required"]) == {"file_id", "filename", "text", "description"}
     for field in ("file_id", "filename", "text", "description"):
         assert image["properties"][field]["type"] == "string"
+    for field in ("error_code", "error"):
+        assert image["properties"][field]["anyOf"] == [
+            {"type": "string"},
+            {"type": "null"},
+        ]

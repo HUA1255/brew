@@ -16,6 +16,7 @@ from brew.api import api_router
 from brew.auth import BearerAuthMiddleware
 from brew.config import Settings
 from brew.errors import register_exception_handlers
+from brew.http import Utf8JSONResponse
 from brew.jobs import utc_now_datetime
 from brew.retention import cleanup_once, retention_loop
 from brew.store import FileStore, JobStore
@@ -93,6 +94,7 @@ def create_app(
         docs_url=None,
         openapi_url=None,
         redoc_url=None,
+        default_response_class=Utf8JSONResponse,
         lifespan=lifespan,
     )
     app.state.settings = settings

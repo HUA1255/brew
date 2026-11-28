@@ -10,9 +10,10 @@ import logging
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from brew.http import Utf8JSONResponse
 
 logger = logging.getLogger("brew.errors")
 
@@ -39,21 +40,21 @@ def error_response(
     stage: str,
     *,
     headers: dict[str, str] | None = None,
-) -> JSONResponse:
-    return JSONResponse(
+) -> Utf8JSONResponse:
+    return Utf8JSONResponse(
         status_code=status_code,
         content={"detail": detail, "error_code": error_code, "stage": stage},
         headers=headers,
     )
 
 
-async def api_error_handler(request: Request, exc: ApiError) -> JSONResponse:
+async def api_error_handler(request: Request, exc: ApiError) -> Utf8JSONResponse:
     return error_response(exc.status_code, exc.detail, exc.error_code, exc.stage)
 
 
 async def validation_error_handler(
     request: Request, exc: RequestValidationError
-) -> JSONResponse:
+) -> Utf8JSONResponse:
     errors = exc.errors()
     for error in errors:
         location = error.get("loc", ())
@@ -91,7 +92,7 @@ async def validation_error_handler(
 
 async def http_exception_handler(
     request: Request, exc: StarletteHTTPException
-) -> JSONResponse:
+) -> Utf8JSONResponse:
     status = exc.status_code
     if status == 404:
         return error_response(404, "接口不存在", "NOT_FOUND", "routing")
@@ -110,7 +111,7 @@ async def http_exception_handler(
     return error_response(status, detail, "INVALID_REQUEST", "routing")
 
 
-async def internal_error_handler(request: Request, exc: Exception) -> JSONResponse:
+async def internal_error_handler(request: Request, exc: Exception) -> Utf8JSONResponse:
     logger.error(
         "unhandled error on %s %s",
         request.method,

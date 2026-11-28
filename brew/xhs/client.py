@@ -6,23 +6,25 @@ Licensed under the GNU General Public License v3.0.
 Upstream commit: e4fc8a61630bbe59c5002e1461302ff90eb1172b
 Modified for Brew; see THIRD_PARTY_NOTICES.md.
 
-Differences from upstream: one page request, plus at most one guest-cookie
-escalation round (homepage + one retry); never loops. Short-link redirects are
-followed inside that request and the returned HTML is reused, a monotonic
-per-platform rate limiter spaces requests, and failures are reported as Brew
-API error codes.
+Differences from upstream: at most two page requests (one retry after a
+transport failure, on a fresh session), plus at most one guest-cookie
+escalation round (homepage + one retry); never loops further. Short-link
+redirects are followed inside the request and the returned HTML is reused, a
+monotonic per-platform rate limiter spaces every request including retries,
+and failures are reported as Brew API error codes.
 """
 
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
 import time
 from typing import Mapping
 from urllib.parse import urlsplit
 
 from brew.errors import ApiError
-from brew.xhs.errors import http_status_error, map_fetch_error
+from brew.xhs.errors import format_fetch_failure, http_status_error, map_fetch_error
 from brew.xhs.fetcher import Fetcher, FetchNetworkError, FetchTimeout
 from brew.xhs.parser import (
     ParsedNote,
@@ -43,6 +45,9 @@ BLOCKED_DETAIL = "页面要求登录或完成安全验证"
 XHS_HOMEPAGE = "https://www.xiaohongshu.com/"
 REDNOTE_HOMEPAGE = "https://www.rednote.com/"
 GUEST_COOKIE_NAMES = ("a1", "web_session")
+PAGE_FETCH_ATTEMPTS = 2
+
+logger = logging.getLogger(__name__)
 
 
 class PageRateLimiter:
@@ -116,18 +121,61 @@ async def _fetch_once(
     target: ParsedLink,
     cookie: str | None,
 ) -> tuple[str, ParsedNote]:
-    await limiter.wait()
-    try:
-        response = await fetcher.fetch(target.url, cookie=cookie)
-    except (FetchTimeout, FetchNetworkError) as error:
-        map_fetch_error(
-            error,
-            stage="resolve",
-            timeout_detail="小红书页面请求超时",
-            network_detail="小红书页面请求失败",
-        )
+    attempts = 0
+    while True:
+        attempts += 1
+        await limiter.wait()
+        started = time.monotonic()
+        try:
+            response = await fetcher.fetch(target.url, cookie=cookie)
+            break
+        except FetchTimeout as error:
+            logger.warning(
+                "%s",
+                format_fetch_failure(
+                    stage="resolve",
+                    url=target.url,
+                    elapsed_ms=(time.monotonic() - started) * 1000,
+                    error=error,
+                ),
+            )
+            map_fetch_error(
+                error,
+                stage="resolve",
+                timeout_detail="小红书页面请求超时",
+                network_detail="小红书页面请求失败",
+            )
+        except FetchNetworkError as error:
+            logger.warning(
+                "%s",
+                format_fetch_failure(
+                    stage="resolve",
+                    url=target.url,
+                    elapsed_ms=(time.monotonic() - started) * 1000,
+                    error=error,
+                ),
+            )
+            if attempts >= PAGE_FETCH_ATTEMPTS:
+                map_fetch_error(
+                    error,
+                    stage="resolve",
+                    timeout_detail="小红书页面请求超时",
+                    network_detail="小红书页面请求失败",
+                )
+            # A transport failure may come from a connection that is already
+            # dead; drop the session so the retry does not reuse it.
+            await fetcher.reset_session()
 
     if response.status_code >= 400:
+        logger.warning(
+            "%s",
+            format_fetch_failure(
+                stage="resolve",
+                url=target.url,
+                elapsed_ms=(time.monotonic() - started) * 1000,
+                http_status=response.status_code,
+            ),
+        )
         raise http_status_error(
             response.status_code, stage="resolve", detail="小红书页面请求失败"
         )
@@ -165,9 +213,19 @@ async def _acquire_guest_cookie(
     """Request the matching homepage and return its ``a1``/``web_session``."""
     homepage = _homepage_for(page_url)
     await limiter.wait()
+    started = time.monotonic()
     try:
         response = await fetcher.fetch(homepage)
     except (FetchTimeout, FetchNetworkError) as error:
+        logger.warning(
+            "%s",
+            format_fetch_failure(
+                stage="resolve",
+                url=homepage,
+                elapsed_ms=(time.monotonic() - started) * 1000,
+                error=error,
+            ),
+        )
         map_fetch_error(
             error,
             stage="resolve",
@@ -175,6 +233,15 @@ async def _acquire_guest_cookie(
             network_detail="小红书首页请求失败",
         )
     if response.status_code >= 400:
+        logger.warning(
+            "%s",
+            format_fetch_failure(
+                stage="resolve",
+                url=homepage,
+                elapsed_ms=(time.monotonic() - started) * 1000,
+                http_status=response.status_code,
+            ),
+        )
         raise http_status_error(
             response.status_code, stage="resolve", detail="小红书首页请求失败"
         )

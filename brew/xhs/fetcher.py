@@ -27,6 +27,13 @@ ACCEPT_HEADER = (
 )
 ACCEPT_LANGUAGE_HEADER = "zh-CN,zh;q=0.9,en;q=0.8,en-GB;q=0.7,en-US;q=0.6"
 
+# Coarse, public-safe reasons for a transport failure. They are the only part
+# of a curl error that may reach an API detail.
+NETWORK_REASON_CONNECTION_RESET = "连接被重置"
+NETWORK_REASON_DNS = "DNS 解析失败"
+NETWORK_REASON_TLS = "TLS 握手失败"
+NETWORK_REASON_OTHER = "其他网络错误"
+
 
 @dataclass(frozen=True)
 class FetchResponse:
@@ -39,12 +46,67 @@ class FetchResponse:
     content_type: str | None = None
 
 
+@dataclass(frozen=True)
+class FetchCause:
+    """The curl_cffi failure behind a fetch error, kept for diagnostics."""
+
+    exception_type: str
+    code: int
+    message: str
+
+
+def fetch_cause(error: BaseException) -> FetchCause:
+    """Snapshot a curl_cffi exception's class, curl code and message."""
+    code = getattr(error, "code", 0)
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        code = 0
+    return FetchCause(type(error).__name__, code, str(error))
+
+
+def network_reason(error: BaseException) -> str:
+    """Classify a curl_cffi failure into a coarse reason safe to expose.
+
+    ``curl_cffi`` maps curl error codes onto its own exception classes, so the
+    class is enough: DNS and TLS are subclasses of its ``ConnectionError``.
+    """
+    from curl_cffi.requests.exceptions import (
+        ConnectionError as CurlConnectionError,
+        DNSError,
+        SSLError,
+    )
+
+    if isinstance(error, DNSError):
+        return NETWORK_REASON_DNS
+    if isinstance(error, SSLError):
+        return NETWORK_REASON_TLS
+    if isinstance(error, CurlConnectionError):
+        return NETWORK_REASON_CONNECTION_RESET
+    return NETWORK_REASON_OTHER
+
+
 class FetchTimeout(Exception):
     """The upstream page did not answer within the configured timeout."""
+
+    def __init__(self, message: str, *, cause: FetchCause | None = None) -> None:
+        super().__init__(message)
+        self.cause = cause
 
 
 class FetchNetworkError(Exception):
     """A transport-level failure (DNS, TLS, connection, bad status...)."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        reason: str = NETWORK_REASON_OTHER,
+        cause: FetchCause | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.reason = reason
+        self.cause = cause
 
 
 class Fetcher(Protocol):
@@ -55,6 +117,9 @@ class Fetcher(Protocol):
         self, url: str, *, cookie: str | None = None
     ) -> tuple[bytes, str | None]:
         """Fetch raw bytes (media downloads in a later ticket)."""
+
+    async def reset_session(self) -> None:
+        """Drop the transport session so the next request starts a fresh one."""
 
 
 def cookie_header_to_dict(cookie: str | None) -> dict[str, str]:
@@ -159,9 +224,13 @@ class CurlCffiFetcher:
         try:
             return await session.get(url, **kwargs)
         except Timeout as exc:
-            raise FetchTimeout(f"页面请求超时：{url}") from exc
+            raise FetchTimeout("页面请求超时", cause=fetch_cause(exc)) from exc
         except RequestException as exc:
-            raise FetchNetworkError(f"页面请求失败：{url}") from exc
+            raise FetchNetworkError(
+                "页面请求失败",
+                reason=network_reason(exc),
+                cause=fetch_cause(exc),
+            ) from exc
 
     async def fetch(self, url: str, *, cookie: str | None = None) -> FetchResponse:
         response = await self._request(url, cookie)
@@ -189,10 +258,15 @@ class CurlCffiFetcher:
         return response.content, response.headers.get("content-type")
 
     async def aclose(self) -> None:
-        session, self._session, self._session_loop = (
-            self._session,
-            None,
-            None,
-        )
+        await self.reset_session()
+
+    async def reset_session(self) -> None:
+        """Close and forget the current session; the next request rebuilds it."""
+        with self._session_guard:
+            session, self._session, self._session_loop = (
+                self._session,
+                None,
+                None,
+            )
         if session is not None:
             await session.close()

@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 from pathlib import Path
 
 import pytest
 
+from brew.xhs.fetcher import FetchCause
 from helpers import AUTH, wait_terminal
 
 SAMPLES = Path(__file__).parent / "samples" / "xhs"
@@ -401,6 +403,36 @@ def test_partial_download_failure_writes_no_records_and_retry_is_idempotent(
         "02.png",
         "03.webp",
     ]
+
+
+def test_media_download_failure_warns_with_stage_and_curl_cause(
+    start, fake_fetcher, caplog
+):
+    fake_fetcher.add_page(IMAGE_URL, sample("image_note.html"), final_url=IMAGE_URL)
+    for url, payload, content_type in zip(
+        IMAGE_MEDIA, [JPEG, PNG, WEBP], ["image/jpeg", "image/png", "image/webp"]
+    ):
+        fake_fetcher.add_bytes(url, payload, content_type=content_type)
+    fake_fetcher.byte_mode = "network"
+    fake_fetcher.failure_cause = FetchCause(
+        "ConnectionError", 56, "curl: (56) Recv failure: Connection was reset"
+    )
+
+    with caplog.at_level(logging.WARNING, logger="brew.collect"):
+        with start() as client:
+            job, _, _ = run_collect(client, IMAGE_URL)
+
+    assert job["status"] == "failed"
+    assert job["error_code"] == "DOWNLOAD_NETWORK_ERROR"
+    warnings = [r for r in caplog.records if r.name == "brew.collect"]
+    assert len(warnings) == 3
+    text = caplog.text
+    assert "stage=download" in text
+    assert "exception=FetchNetworkError" in text
+    assert "curl_code=56" in text
+    assert "Recv failure: Connection was reset" in text
+    assert "elapsed_ms=" in text
+    assert "sns-img-bd.xhscdn.com/notes/2026/11/25/aaa111" in text
 
 
 @pytest.mark.parametrize(

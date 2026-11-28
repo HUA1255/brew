@@ -369,12 +369,9 @@ def test_verification_page_only_upgrades_once(start, fake_fetcher):
 
 @pytest.mark.parametrize(
     ("mode", "status", "code"),
-    [
-        ("timeout", 504, "DOWNLOAD_TIMEOUT"),
-        ("network", 502, "DOWNLOAD_NETWORK_ERROR"),
-    ],
+    [("timeout", 504, "DOWNLOAD_TIMEOUT")],
 )
-def test_fetch_failures_map_to_retryable_codes_without_retry(
+def test_timeout_maps_to_retryable_code_without_retry(
     start, fake_fetcher, mode, status, code
 ):
     fake_fetcher.add_page(IMAGE_URL, sample("image_note.html"), final_url=IMAGE_URL)

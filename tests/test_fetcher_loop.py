@@ -42,3 +42,17 @@ def test_session_is_reused_within_one_event_loop() -> None:
         await fetcher.aclose()
 
     asyncio.run(grab())
+
+
+def test_reset_session_closes_the_current_session_and_starts_fresh() -> None:
+    fetcher = _fetcher()
+
+    async def run() -> None:
+        first = fetcher._get_session()
+        await fetcher.reset_session()
+        assert first._closed is True
+        second = fetcher._get_session()
+        assert second is not first
+        await fetcher.aclose()
+
+    asyncio.run(run())

@@ -9,7 +9,7 @@ from __future__ import annotations
 import secrets
 from urllib.parse import parse_qsl
 
-from fastapi.responses import JSONResponse
+from brew.http import Utf8JSONResponse
 
 AUTH_REQUIRED_DETAIL = "Authorization: Bearer <TOKEN> is required"
 AUTH_INVALID_DETAIL = "The supplied Bearer token is invalid"
@@ -20,8 +20,8 @@ AUTH_QUERY_REJECTED_DETAIL = (
 _QUERY_TOKEN_KEYS = frozenset({"api_token", "token"})
 
 
-def _unauthorized(detail: str, error_code: str) -> JSONResponse:
-    return JSONResponse(
+def _unauthorized(detail: str, error_code: str) -> Utf8JSONResponse:
+    return Utf8JSONResponse(
         status_code=401,
         content={"detail": detail, "error_code": error_code, "stage": "auth"},
         headers={"WWW-Authenticate": "Bearer"},

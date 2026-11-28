@@ -33,6 +33,7 @@ NON_RETRYABLE_ERROR_CODES = frozenset(
         "UNSUPPORTED_FORMAT",
         "UNSUPPORTED_KIND",
         "INVALID_REQUEST",
+        "INVALID_IMAGE",
         "TASK_CANCELLED",
         "FILE_NOT_FOUND",
         "JOB_NOT_FOUND",

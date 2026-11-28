@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import pytest
 
 from helpers import AUTH, material, submit, wait_terminal
@@ -12,6 +14,7 @@ TRANSCRIPT = "说话人 1：测试。"
 @pytest.mark.parametrize(
     "mode,error_code",
     [
+        ("400", "MODEL_UPSTREAM_ERROR"),
         ("401", "MODEL_UNAUTHORIZED"),
         ("403", "MODEL_UNAUTHORIZED"),
         ("500", "MODEL_UPSTREAM_ERROR"),
@@ -106,6 +109,21 @@ def test_unauthorized_detail_points_at_the_brew_settings_key(start, fake_model):
     assert job["error_code"] == "MODEL_UNAUTHORIZED"
     assert "BREW_OPENCODE_API_KEY" in job["error"]
     assert "HOME_OPENCODE_API_KEY" not in job["error"]
+
+
+def test_upstream_error_body_is_logged_and_quoted_in_the_detail(
+    start, fake_model, caplog
+):
+    fake_model.mode = "400"
+    with caplog.at_level(logging.WARNING, logger="brew.llm"):
+        with start() as client:
+            job_id = submit(client, [material("transcript", TRANSCRIPT)]).json()["id"]
+            job = wait_terminal(client, job_id)
+
+    assert job["error_code"] == "MODEL_UPSTREAM_ERROR"
+    assert "fake upstream error" in job["error"]
+    assert "fake upstream error" in caplog.text
+    assert "go-key-1" not in caplog.text
 
 
 @pytest.mark.parametrize("mode", ["500", "non_json", "bad_shape", "blank"])

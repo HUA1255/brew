@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 
 import httpx
@@ -9,6 +10,42 @@ import httpx
 CHAT_PATH = "/inference/go/openai/v1/chat/completions"
 DEFAULT_TIMEOUT = 120.0
 DEFAULT_SESSION_PREFIX = "brew-"
+UPSTREAM_LOG_LIMIT = 500
+UPSTREAM_REASON_LIMIT = 300
+
+logger = logging.getLogger("brew.llm")
+
+
+def _response_text(response: httpx.Response) -> str:
+    try:
+        return response.text or ""
+    except Exception:  # pragma: no cover - httpx normally decodes safely
+        return ""
+
+
+def _log_safe(response: httpx.Response) -> str:
+    """Upstream error text, whitespace-collapsed and truncated for the log.
+
+    Only the gateway's error body is logged; the request body (which carries
+    images), headers and the API key are never included. Upstream errors are
+    not expected to echo image content, and the length cap bounds any accident.
+    """
+    return " ".join(_response_text(response).split())[:UPSTREAM_LOG_LIMIT]
+
+
+def _upstream_reason(response: httpx.Response) -> str:
+    """The short ``error.message`` from the gateway, or the raw body."""
+    text = _response_text(response)
+    reason = ""
+    try:
+        data = response.json()
+    except ValueError:
+        reason = text
+    else:
+        error = data.get("error") if isinstance(data, dict) else None
+        message = error.get("message") if isinstance(error, dict) else None
+        reason = message if isinstance(message, str) else text
+    return " ".join(reason.split())[:UPSTREAM_REASON_LIMIT]
 
 
 class LLMError(Exception):
@@ -95,16 +132,24 @@ class LLMClient:
                 f"连不上 opencode go 的模型接口（或超时）：{exc}",
             ) from exc
 
+        if response.status_code >= 400:
+            logger.warning(
+                "model call failed: purpose=%s status=%s upstream=%s",
+                purpose,
+                response.status_code,
+                _log_safe(response),
+            )
         if response.status_code in (401, 403):
             raise LLMError(
                 "MODEL_UNAUTHORIZED",
                 "opencode go 不认这个 API key，请检查 BREW_OPENCODE_API_KEY",
             )
         if response.status_code >= 400:
-            raise LLMError(
-                "MODEL_UPSTREAM_ERROR",
-                f"opencode go 模型接口返回 {response.status_code}，{purpose}失败",
-            )
+            detail = f"opencode go 模型接口返回 {response.status_code}，{purpose}失败"
+            reason = _upstream_reason(response)
+            if reason:
+                detail = f"{detail}：{reason}"
+            raise LLMError("MODEL_UPSTREAM_ERROR", detail)
 
         try:
             data = response.json()

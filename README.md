@@ -272,7 +272,11 @@ uv run python scripts/export_openapi.py
 }
 ```
 
-`file_ids` 可以省略或为空数组，表示该采集任务的全部图片文件，按存储顺序；显式给出时按给出顺序去重后逐张处理。来源任务必须已经成功并且还有图片文件；未知文件或不属于该任务的文件返回 `404 FILE_NOT_FOUND`，非图片文件（如 `video/mp4`）返回 `422 INVALID_REQUEST`。视觉模型失败沿用 `MODEL_*` 错误码，任务 `failed` 且 `retryable=true`；重试会重新读全部图片。
+`file_ids` 可以省略或为空数组，表示该采集任务的全部图片文件，按存储顺序；显式给出时按给出顺序去重后逐张处理。来源任务必须已经成功并且还有图片文件；未知文件或不属于该任务的文件返回 `404 FILE_NOT_FOUND`，非图片文件（如 `video/mp4`）返回 `422 INVALID_REQUEST`。
+
+发给模型前，网关不接受的格式（HEIC/HEIF、AVIF 等）和超过 5 MiB 或长边 4096 的图会先解码并转成 JPEG；已经是 webp/png/jpeg/gif 且未超限的图原样发送。转换失败的单张图会标记为 `INVALID_IMAGE`（不可重试），不影响其余图片。
+
+单张图读取失败（模型错误或图片无法解码）只在该图的 `error_code` / `error` 里记录，其余图片照常返回；只有全部图片都失败时任务才 `failed`。全部失败时沿用第一张图的错误码：`MODEL_*` 可重试，`INVALID_IMAGE` 不可重试。重试会重新读全部图片。
 
 结果（`{job_id, status, kind, result}` 包装内）：
 
@@ -280,13 +284,14 @@ uv run python scripts/export_openapi.py
 {
   "source_job_id": "…",
   "images": [
-    {"file_id": "…", "filename": "01.jpg", "text": "图上的文字", "description": "一句话描述"}
+    {"file_id": "…", "filename": "01.jpg", "text": "图上的文字", "description": "一句话描述", "error_code": null, "error": null},
+    {"file_id": "…", "filename": "02.heic", "text": "", "description": "", "error_code": "INVALID_IMAGE", "error": "图片无法解码（格式不支持或文件损坏）：…"}
   ],
   "material": "## 图 1\n文字：…\n内容：…\n\n## 图 2\n…"
 }
 ```
 
-`material` 可以直接作为摘要任务的一份 `kind="ocr"` 材料（图上文字）提交，例如 `{"kind":"summary","materials":[{"kind":"ocr","content":"<material>"}],"type":"图文"}`。
+`material` 只拼接读取成功的图片，并按成功顺序重新编号；可以直接作为摘要任务的一份 `kind="ocr"` 材料（图上文字）提交，例如 `{"kind":"summary","materials":[{"kind":"ocr","content":"<material>"}],"type":"图文"}`。
 
 ### 解析小红书链接
 

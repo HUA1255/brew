@@ -22,7 +22,7 @@ SUMMARY_SYSTEM = "你是中文录音整理助手，只输出 Markdown 摘要正�
 PROBE_PROMPT = "ping"
 
 _FAILURE_MODES = frozenset(
-    {"401", "403", "500", "transport", "non_json", "bad_shape", "blank"}
+    {"400", "401", "403", "500", "transport", "non_json", "bad_shape", "blank"}
 )
 
 
@@ -31,7 +31,10 @@ class FakeModel:
 
     ``mode`` applies to classify/summary/vision calls; ``probe_mode`` only to
     the tiny ``/v1/health`` probe. Both accept ``ok`` or one of
-    ``401``/``403``/``500``/``transport``/``non_json``/``bad_shape``/``blank``.
+    ``400``/``401``/``403``/``500``/``transport``/``non_json``/``bad_shape``/``blank``.
+
+    ``vision_modes`` overrides the mode per vision call (consumed in order),
+    so a test can fail one image and let the next ones succeed.
     """
 
     def __init__(self) -> None:
@@ -42,6 +45,9 @@ class FakeModel:
         # When non-empty, vision calls consume these replies in order, then
         # fall back to ``vision_reply`` once the list is exhausted.
         self.vision_replies: list[str] = []
+        # When non-empty, vision calls consume these modes in order, then fall
+        # back to ``vision_mode`` / ``mode``.
+        self.vision_modes: list[str] = []
         self.mode = "ok"
         self.probe_mode = "ok"
         self.classify_mode: str | None = None
@@ -101,7 +107,7 @@ class FakeModel:
     def _failure(mode: str) -> httpx.Response:
         if mode == "transport":
             raise httpx.ConnectError("fake connection refused")
-        if mode in {"401", "403", "500"}:
+        if mode in {"400", "401", "403", "500"}:
             return httpx.Response(
                 int(mode), json={"error": {"message": "fake upstream error"}}
             )
@@ -126,6 +132,8 @@ class FakeModel:
         )
         category = self._category(body)
         mode = self._mode_for(category)
+        if category == "vision" and self.vision_modes:
+            mode = self.vision_modes.pop(0)
         if mode in _FAILURE_MODES:
             return self._failure(mode)
 

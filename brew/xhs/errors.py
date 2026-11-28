@@ -13,7 +13,8 @@ from brew.errors import ApiError
 from brew.xhs.fetcher import FetchNetworkError, FetchTimeout
 
 
-def _host_path(url: str) -> str:
+def host_path(url: str) -> str:
+    """Reduce a URL to host + path, dropping the query and fragment."""
     parts = urlsplit(url)
     return f"{parts.hostname or ''}{parts.path or '/'}"
 
@@ -38,7 +39,7 @@ def format_fetch_failure(
             fields.append(f"curl_message={cause.message!r}")
     if http_status is not None:
         fields.append(f"http_status={http_status}")
-    fields.append(f"url={_host_path(url)}")
+    fields.append(f"url={host_path(url)}")
     return " ".join(fields)
 
 

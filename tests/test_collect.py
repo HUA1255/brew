@@ -435,6 +435,44 @@ def test_media_download_failure_warns_with_stage_and_curl_cause(
     assert "sns-img-bd.xhscdn.com/notes/2026/11/25/aaa111" in text
 
 
+def test_media_failure_keeps_the_query_string_out_of_logs_and_details(
+    start, fake_fetcher, caplog
+):
+    token_secret = "MEDIA_TOKEN_SECRET"
+    sig_secret = "MEDIA_SIG_SECRET"
+    media_url = (
+        "https://sns-img-bd.xhscdn.com/notes/2026/11/25/aaa111"
+        f"?xsec_token={token_secret}&sig={sig_secret}"
+    )
+    html = sample("image_note.html").replace(
+        "notes/2026/11/25/aaa111",
+        f"notes/2026/11/25/aaa111?xsec_token={token_secret}&sig={sig_secret}",
+    )
+    fake_fetcher.add_page(IMAGE_URL, html, final_url=IMAGE_URL)
+    for url, payload, content_type in zip(
+        IMAGE_MEDIA, [JPEG, PNG, WEBP], ["image/jpeg", "image/png", "image/webp"]
+    ):
+        fake_fetcher.add_bytes(url, payload, content_type=content_type)
+    fake_fetcher.fail_bytes[media_url] = "network"
+    fake_fetcher.failure_cause = FetchCause(
+        "ConnectionError", 56, "curl: (56) Recv failure: Connection was reset"
+    )
+
+    with caplog.at_level(logging.WARNING):
+        with start() as client:
+            job, _, _ = run_collect(client, IMAGE_URL)
+
+    assert job["status"] == "failed"
+    assert job["error_code"] == "DOWNLOAD_NETWORK_ERROR"
+    assert "sns-img-bd.xhscdn.com/notes/2026/11/25/aaa111" in job["error"]
+    assert "xsec_token" not in job["error"]
+    assert token_secret not in job["error"]
+    assert sig_secret not in job["error"]
+    assert "xsec_token" not in caplog.text
+    assert token_secret not in caplog.text
+    assert sig_secret not in caplog.text
+
+
 @pytest.mark.parametrize(
     ("url", "error_code"),
     [

@@ -20,7 +20,7 @@ from typing import Callable
 
 from brew.store import FileStore
 from brew.xhs.client import PageRateLimiter, resolve_note
-from brew.xhs.errors import format_fetch_failure, map_fetch_error
+from brew.xhs.errors import format_fetch_failure, host_path, map_fetch_error
 from brew.xhs.fetcher import Fetcher, FetchNetworkError, FetchTimeout
 from brew.xhs.parser import ParsedNote
 
@@ -113,11 +113,12 @@ async def _download(fetcher: Fetcher, entry: MediaEntry) -> Downloaded:
                 error=error,
             ),
         )
+        safe_url = host_path(entry.url)
         map_fetch_error(
             error,
             stage="download",
-            timeout_detail=f"媒体下载超时：{entry.url}",
-            network_detail=f"媒体下载失败：{entry.url}",
+            timeout_detail=f"媒体下载超时：{safe_url}",
+            network_detail=f"媒体下载失败：{safe_url}",
         )
     return Downloaded(entry, payload, content_type)
 

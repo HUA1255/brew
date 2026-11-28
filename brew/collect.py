@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
+import logging
 import shutil
+import time
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -18,11 +20,13 @@ from typing import Callable
 
 from brew.store import FileStore
 from brew.xhs.client import PageRateLimiter, resolve_note
-from brew.xhs.errors import map_fetch_error
+from brew.xhs.errors import format_fetch_failure, host_path, map_fetch_error
 from brew.xhs.fetcher import Fetcher, FetchNetworkError, FetchTimeout
 from brew.xhs.parser import ParsedNote
 
 DOWNLOAD_CONCURRENCY = 4
+
+logger = logging.getLogger(__name__)
 
 _EXTENSIONS = {
     "image/jpeg": ".jpg",
@@ -96,14 +100,25 @@ def reset_staging(path: Path) -> None:
 
 
 async def _download(fetcher: Fetcher, entry: MediaEntry) -> Downloaded:
+    started = time.monotonic()
     try:
         payload, content_type = await fetcher.fetch_bytes(entry.url)
     except (FetchTimeout, FetchNetworkError) as error:
+        logger.warning(
+            "%s",
+            format_fetch_failure(
+                stage="download",
+                url=entry.url,
+                elapsed_ms=(time.monotonic() - started) * 1000,
+                error=error,
+            ),
+        )
+        safe_url = host_path(entry.url)
         map_fetch_error(
             error,
             stage="download",
-            timeout_detail=f"媒体下载超时：{entry.url}",
-            network_detail=f"媒体下载失败：{entry.url}",
+            timeout_detail=f"媒体下载超时：{safe_url}",
+            network_detail=f"媒体下载失败：{safe_url}",
         )
     return Downloaded(entry, payload, content_type)
 

@@ -9,7 +9,13 @@ import time
 
 import httpx
 
-from brew.xhs.fetcher import FetchNetworkError, FetchResponse, FetchTimeout
+from brew.xhs.fetcher import (
+    NETWORK_REASON_OTHER,
+    FetchCause,
+    FetchNetworkError,
+    FetchResponse,
+    FetchTimeout,
+)
 
 CLASSIFY_SYSTEM = "你只负责判断录音类型，回复必须是一个 JSON 对象。"
 SUMMARY_SYSTEM = "你是中文录音整理助手，只输出 Markdown 摘要正文。"
@@ -218,6 +224,14 @@ class FakeFetcher:
         self._page_cursor: dict[str, int] = {}
         self.active_bytes = 0
         self.max_active_bytes = 0
+        # One-shot page modes consumed per page fetch, then ``mode`` applies.
+        self.page_modes: list[str] = []
+        # Number of times the client asked for a fresh transport session.
+        self.resets = 0
+        # The curl cause reported by simulated timeout/network failures.
+        self.failure_cause: FetchCause | None = None
+        # The coarse public reason carried by simulated network failures.
+        self.network_reason = NETWORK_REASON_OTHER
 
     def add_page(
         self,
@@ -260,15 +274,20 @@ class FakeFetcher:
     def _raise_if_failing(self, mode: str | None = None) -> None:
         mode = mode or self.mode
         if mode == "timeout":
-            raise FetchTimeout("fake timeout")
+            raise FetchTimeout("fake timeout", cause=self.failure_cause)
         if mode in {"network", "network_error"}:
-            raise FetchNetworkError("fake network error")
+            raise FetchNetworkError(
+                "fake network error",
+                reason=self.network_reason,
+                cause=self.failure_cause,
+            )
 
     async def fetch(self, url: str, *, cookie: str | None = None) -> FetchResponse:
         self._record(url, cookie, "page")
         if self.delay:
             await asyncio.sleep(self.delay)
-        self._raise_if_failing()
+        mode = self.page_modes.pop(0) if self.page_modes else self.mode
+        self._raise_if_failing(mode)
         if url not in self.pages:
             raise AssertionError(f"unexpected page fetch: {url}")
         responses = self.pages[url]
@@ -282,6 +301,9 @@ class FakeFetcher:
             cookies=dict(cookies),
             content_type="text/html; charset=utf-8",
         )
+
+    async def reset_session(self) -> None:
+        self.resets += 1
 
     async def fetch_bytes(
         self, url: str, *, cookie: str | None = None

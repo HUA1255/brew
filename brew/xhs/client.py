@@ -115,6 +115,26 @@ def guest_cookie_from(cookies: Mapping[str, str]) -> str | None:
     return "; ".join(pairs) or None
 
 
+def _warn_fetch_failure(
+    url: str,
+    started: float,
+    *,
+    error: FetchTimeout | FetchNetworkError | None = None,
+    http_status: int | None = None,
+) -> None:
+    """Log one WARNING for a failed resolve request (URL reduced to host+path)."""
+    logger.warning(
+        "%s",
+        format_fetch_failure(
+            stage="resolve",
+            url=url,
+            elapsed_ms=(time.monotonic() - started) * 1000,
+            error=error,
+            http_status=http_status,
+        ),
+    )
+
+
 async def _fetch_once(
     fetcher: Fetcher,
     limiter: PageRateLimiter,
@@ -130,15 +150,7 @@ async def _fetch_once(
             response = await fetcher.fetch(target.url, cookie=cookie)
             break
         except FetchTimeout as error:
-            logger.warning(
-                "%s",
-                format_fetch_failure(
-                    stage="resolve",
-                    url=target.url,
-                    elapsed_ms=(time.monotonic() - started) * 1000,
-                    error=error,
-                ),
-            )
+            _warn_fetch_failure(target.url, started, error=error)
             map_fetch_error(
                 error,
                 stage="resolve",
@@ -146,15 +158,7 @@ async def _fetch_once(
                 network_detail="小红书页面请求失败",
             )
         except FetchNetworkError as error:
-            logger.warning(
-                "%s",
-                format_fetch_failure(
-                    stage="resolve",
-                    url=target.url,
-                    elapsed_ms=(time.monotonic() - started) * 1000,
-                    error=error,
-                ),
-            )
+            _warn_fetch_failure(target.url, started, error=error)
             if attempts >= PAGE_FETCH_ATTEMPTS:
                 map_fetch_error(
                     error,
@@ -167,14 +171,8 @@ async def _fetch_once(
             await fetcher.reset_session()
 
     if response.status_code >= 400:
-        logger.warning(
-            "%s",
-            format_fetch_failure(
-                stage="resolve",
-                url=target.url,
-                elapsed_ms=(time.monotonic() - started) * 1000,
-                http_status=response.status_code,
-            ),
+        _warn_fetch_failure(
+            target.url, started, http_status=response.status_code
         )
         raise http_status_error(
             response.status_code, stage="resolve", detail="小红书页面请求失败"
@@ -217,15 +215,7 @@ async def _acquire_guest_cookie(
     try:
         response = await fetcher.fetch(homepage)
     except (FetchTimeout, FetchNetworkError) as error:
-        logger.warning(
-            "%s",
-            format_fetch_failure(
-                stage="resolve",
-                url=homepage,
-                elapsed_ms=(time.monotonic() - started) * 1000,
-                error=error,
-            ),
-        )
+        _warn_fetch_failure(homepage, started, error=error)
         map_fetch_error(
             error,
             stage="resolve",
@@ -233,15 +223,7 @@ async def _acquire_guest_cookie(
             network_detail="小红书首页请求失败",
         )
     if response.status_code >= 400:
-        logger.warning(
-            "%s",
-            format_fetch_failure(
-                stage="resolve",
-                url=homepage,
-                elapsed_ms=(time.monotonic() - started) * 1000,
-                http_status=response.status_code,
-            ),
-        )
+        _warn_fetch_failure(homepage, started, http_status=response.status_code)
         raise http_status_error(
             response.status_code, stage="resolve", detail="小红书首页请求失败"
         )

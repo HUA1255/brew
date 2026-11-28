@@ -18,7 +18,6 @@ from fastapi.responses import JSONResponse
 from starlette.background import BackgroundTask
 
 JSON_MEDIA_TYPE = "application/json"
-JSON_CONTENT_TYPE = f"{JSON_MEDIA_TYPE}; charset=utf-8"
 
 
 class Utf8JSONResponse(JSONResponse):
@@ -45,4 +44,4 @@ class Utf8JSONResponse(JSONResponse):
             media_type=media_type,
             background=background,
         )
-        self.headers["content-type"] = JSON_CONTENT_TYPE
+        self.headers["content-type"] = f"{self.media_type}; charset=utf-8"

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Architecture</title>
+<!--
+  Source of the architecture diagram in README.en.md. The Chinese version is architecture.html.
+  Regenerate the PNG (run from the repository root):
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+      --force-device-scale-factor=2 --window-size=1280,960 \
+      --screenshot=docs/assets/architecture.en.png "file://$PWD/docs/assets/architecture.en.html"
+-->
+<style>
+/* Colors follow the Brew README banner. */
+:root {
+  --bg: #fbf7f3;
+  --glow: rgba(176, 106, 58, 0.13);
+  --ink: #1d1a17;
+  --muted: #6d655d;
+  --faint: #9a9087;
+  --line: #e8dfd5;
+  --card: #ffffff;
+  --shadow: 0 14px 36px rgba(60, 35, 15, 0.10), 0 1px 4px rgba(60, 35, 15, 0.06);
+  --chip: #f4ede6;
+  --brew: #a8592a;
+  --brew-ink: #8a4520;
+  --brew-soft: #fbeadf;
+  --teal: #0f9d8a;
+  --teal-soft: #e2f5f1;
+  --violet: #7c5cdb;
+  --violet-soft: #efeafc;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1280px; }
+html { background: var(--bg); }
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(800px 420px at 95% -10%, var(--glow), transparent 60%),
+    radial-gradient(700px 400px at -5% 110%, var(--glow), transparent 60%),
+    var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, "Segoe UI", "Helvetica Neue", "PingFang SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  padding: 48px 64px 52px;
+}
+.title { display: flex; align-items: baseline; gap: 14px; margin-bottom: 30px; }
+.title h1 { font-size: 30px; font-weight: 800; letter-spacing: -.3px; }
+.title h1 span { color: var(--brew); }
+.title p { font-size: 16px; color: var(--muted); font-weight: 500; }
+.card { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); border: 1px solid var(--line); }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 16px;
+  background: var(--chip); border: 1px solid var(--line); font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.pill small { font-weight: 500; color: var(--muted); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
+.wrap { display: grid; grid-template-columns: 1fr 230px; gap: 22px; }
+.stack { display: flex; flex-direction: column; }
+.layer { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 18px; padding: 18px 22px; }
+.layer .name h3 { font-size: 17px; font-weight: 800; }
+.layer .name p { margin-top: 4px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.arrow { height: 30px; display: flex; align-items: center; padding-left: 96px; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.arrow svg { width: 14px; height: 30px; flex: none; }
+.clients { background: transparent; border: 1.5px dashed var(--line); box-shadow: none; }
+.api .pill { background: var(--brew-soft); border-color: color-mix(in srgb, var(--brew) 30%, transparent); color: var(--brew-ink);
+  font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13.5px; }
+.api .pill small { font-family: "PingFang SC", system-ui, sans-serif; color: var(--brew-ink); opacity: .75; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.box { border-radius: 12px; background: var(--chip); border: 1px solid var(--line); padding: 11px 13px; }
+.box h4 { font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+.box h4 code { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 12px; font-weight: 700; color: var(--brew-ink);
+  background: var(--brew-soft); padding: 1px 6px; border-radius: 6px; }
+.box p { font-size: 12.5px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+.box.wide { grid-column: span 3; display: flex; align-items: center; gap: 14px; }
+.box.wide h4 { white-space: nowrap; flex: none; }
+.box.wide p { margin-top: 0; }
+.adapter { border: 2px solid var(--brew); }
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.half { border-radius: 12px; padding: 11px 13px; }
+.half.xhs { background: var(--brew-soft); }
+.half.llm { background: var(--violet-soft); }
+.half h4 { font-size: 14px; font-weight: 800; }
+.half.xhs h4 { color: var(--brew-ink); } .half.llm h4 { color: var(--violet); }
+.half p { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+.half .swap { display: flex; gap: 6px; margin-top: 7px; }
+.half .swap span { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: #fff; border: 1px solid var(--line); }
+.half .swap span.test { color: var(--teal); }
+.external { background: transparent; border: 1.5px dashed var(--line); box-shadow: none; }
+
+.side { display: flex; flex-direction: column; gap: 16px; }
+.side .card { padding: 18px; }
+.side h3 { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.side ul { list-style: none; margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+.side li { font-size: 13px; color: var(--muted); line-height: 1.45; padding-left: 14px; position: relative; }
+.side li::before { content: ""; position: absolute; left: 0; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--brew); }
+.db { width: 22px; height: 22px; }
+</style>
+</head>
+<body>
+  <div class="title"><h1>Br<span>ew</span> architecture</h1><p>Jobs are dispatched by kind; scraping and model calls go through swappable adapters</p></div>
+
+  <div class="wrap">
+    <div class="stack">
+      <div class="card layer clients">
+        <div class="name"><h3>Callers</h3><p>Get structured JSON only</p></div>
+        <div class="row"><span class="pill">Gateway (home)</span><span class="pill">Scripts</span><span class="pill">AI agents</span><span class="pill">Your app</span></div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 14 30"><path d="M7 0V26M1 20l6 7 6-7" stroke="#a8592a" stroke-width="2" fill="none"/></svg>HTTP + Bearer token</div>
+
+      <div class="card layer api">
+        <div class="name"><h3>/v1 API layer</h3><p>Contract = the committed<br>openapi.json snapshot</p></div>
+        <div class="row">
+          <span class="pill">/v1/resolve <small>sync</small></span>
+          <span class="pill">/v1/jobs</span>
+          <span class="pill">/v1/jobs/{id}/files</span>
+          <span class="pill">/v1/xiaohongshu/cookies <small>write-only</small></span>
+          <span class="pill">/v1/health</span>
+        </div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 14 30"><path d="M7 0V26M1 20l6 7 6-7" stroke="#a8592a" stroke-width="2" fill="none"/></svg>Jobs go into SQLite; resolve calls the scraper directly</div>
+
+      <div class="card layer">
+        <div class="name"><h3>Job layer</h3><p>In-process single-thread worker, dispatch by kind</p></div>
+        <div class="grid3">
+          <div class="box"><h4><code>collect</code>Collect</h4><p>Fetch and parse the page, download originals and live-photo videos, up to 4 at a time</p></div>
+          <div class="box"><h4><code>read_images</code>Read</h4><p>Convert unsupported formats to JPEG, read one by one; one failure does not fail the rest</p></div>
+          <div class="box"><h4><code>summary</code>Summarize</h4><p>Classify, then summarize several materials with the prompt for that type</p></div>
+          <div class="box wide"><h4>Job lifecycle</h4><p>queued → running → succeeded / failed / cancelled · cancel, retry, rerun after restart · files cleaned up after 30 days</p></div>
+        </div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 14 30"><path d="M7 0V26M1 20l6 7 6-7" stroke="#a8592a" stroke-width="2" fill="none"/></svg></div>
+
+      <div class="card layer adapter">
+        <div class="name"><h3>Adapters</h3><p>Injected by the app factory, replaced by fakes in tests</p></div>
+        <div class="halves">
+          <div class="half xhs"><h4>Xiaohongshu scraper</h4><p>Link recognition, page-state parsing, media URLs, guest cookies; ported from XHS-Downloader</p>
+            <div class="swap"><span>curl_cffi · Chrome fingerprint</span><span class="test">sample pages</span></div></div>
+          <div class="half llm"><h4>Model client</h4><p>OpenAI-compatible API; upstream errors are logged without images or keys</p>
+            <div class="swap"><span>httpx</span><span class="test">MockTransport fake model</span></div></div>
+        </div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 14 30"><path d="M7 0V26M1 20l6 7 6-7" stroke="#a8592a" stroke-width="2" fill="none"/></svg>At least 6 seconds between page requests</div>
+
+      <div class="card layer external">
+        <div class="name"><h3>External services</h3><p>Brew runs no models itself; no GPU needed</p></div>
+        <div class="row"><span class="pill">Xiaohongshu web · image CDN</span><span class="pill">opencode go gateway</span><span class="pill">Summary model <small>deepseek-v4.1-flash</small></span><span class="pill">Vision model <small>qwen-vl-max</small></span></div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <h3><svg class="db" viewBox="0 0 24 24" fill="none" stroke="#a8592a" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Local storage</h3>
+        <ul><li>SQLite: job and file tables</li><li>Data folder: collected images and videos</li><li>secrets: token, key, cookie</li></ul>
+      </div>
+      <div class="card">
+        <h3><span class="dot" style="background:var(--teal)"></span>Reliability</h3>
+        <ul><li>Jobs rerun automatically after a restart</li><li>Partial image failures still return results</li><li>At most one guest-cookie round when blocked, never a loop</li><li>342 offline tests</li></ul>
+      </div>
+      <div class="card">
+        <h3><span class="dot" style="background:var(--violet)"></span>Security</h3>
+        <ul><li>Every endpoint needs a token</li><li>Tokens in URLs are rejected</li><li>Keys and cookies are write-only</li><li>Only admins can read secrets</li></ul>
+      </div>
+      <div class="card">
+        <h3><span class="dot" style="background:var(--brew)"></span>Runtime</h3>
+        <ul><li>Native Windows service (WinSW)</li><li>uv-locked dependencies, deployed by git tag</li><li>Port 17498, separate from BeeBox</li></ul>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

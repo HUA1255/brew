@@ -1,0 +1,170 @@
+# Brew 部署与运维
+
+本文是 Brew 在 Windows 上的完整部署说明：环境要求、前台运行、服务安装、升级、卸载、凭证文件、环境变量和日志。快速上手和整体介绍见仓库根目录的 [README](../README.md)。
+
+## 环境要求
+
+- Windows 10/11 或 Windows Server（服务化部署）
+- Python 3.12（由 uv 管理，不需要手动安装）
+- [uv](https://docs.astral.sh/uv/)（安装脚本用它在 `<root>\venv` 建锁定的虚拟环境）
+- [Git for Windows](https://git-scm.com/download/win)（安装脚本用 `git clone` 部署应用）
+- 管理员 PowerShell（安装/升级/卸载服务时）
+
+端口、根目录、服务名与 BeeBox 分开：
+
+| 项目 | Brew | BeeBox（不要复用） |
+|---|---|---|
+| 端口 | `17498` | `17494` / `17495` / `17497` |
+| 服务名 | `Brew` | `BeeBox` |
+| 根目录 | `C:\Brew` | `C:\BeeBox` |
+| 数据 / 密钥 / 日志 | `C:\Brew\data` / `C:\Brew\secrets` / `C:\Brew\logs` | `C:\BeeBox\...` |
+
+默认端口是 `17498`：`17496` 在部分 Windows 机器上被 IP Helper（iphlpsvc）占用，故避开它。
+
+## 开发：前台运行
+
+```powershell
+uv sync
+$env:BREW_API_TOKEN = "换成一个随机串"
+$env:BREW_DATA_DIR = "C:\Brew\data"
+$env:BREW_OPENCODE_API_KEY = "opencode go 的 key"
+uv run python -m brew.server --host 0.0.0.0 --port 17498
+```
+
+也可以把配置写进 `settings.env`（键值对，`#` 开头为注释），用环境变量 `BREW_SETTINGS_FILE` 指向它；未设置时尝试 `%BREW_ROOT%\secrets\settings.env`。真实环境变量优先。
+
+健康检查（所有接口都需要 Bearer）：
+
+```powershell
+curl.exe -H "Authorization: Bearer <BREW_API_TOKEN>" http://127.0.0.1:17498/v1/health
+```
+
+`/v1/health` 返回服务状态、文本模型的可达性（探测结果缓存 30 秒，成功和失败都缓存，避免轮询烧额度）、vision 模型是否配置、队列长度和 XHS cookie 来源。任何接口都不返回 token、key、cookie 内容。`/docs`、`/redoc`、`/openapi.json` 默认关闭；契约快照在仓库根目录的 `openapi.json`（每个 operation 都声明 Bearer security scheme）。
+
+## Windows 服务部署
+
+安装脚本是 `deploy/install.ps1`，服务定义模板是 `deploy/BrewService.xml.template`。脚本兼容 Windows PowerShell 5.1，首次安装和升级都用同一个脚本。
+
+### 先看计划：`-DryRun`
+
+`-DryRun` 只打印将要创建的服务、目录、端口和 settings 键，**不创建目录、不下载、不写文件、不改服务、不需要管理员**，退出码 0。缺少 uv/git 只告警；端口已被监听时也只打印 warning。可以在 Mac 上用 `pwsh` 检查：
+
+```powershell
+# Windows
+powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -DryRun
+
+# macOS / Linux（pwsh），只打印计划，不要求 Windows 路径存在
+pwsh -File deploy/install.ps1 -DryRun -Root 'C:\Brew' -Port 17498
+```
+
+自定义目标：
+
+```powershell
+.\deploy\install.ps1 -DryRun -Root D:\Brew -Port 18000 -ServiceName BrewDev -BindAddress 127.0.0.1
+```
+
+DryRun 不会打印 `BREW_API_TOKEN` / `BREW_OPENCODE_API_KEY` 的值，只会说明是「保留」还是「安装时生成」。
+
+### 首次安装
+
+从仓库目录以管理员身份运行：
+
+```powershell
+$env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 settings 文件
+.\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -VisionModel deepseek-v4.1-flash
+```
+
+可选参数：
+
+- `-Tag v1.0.0`：检出指定 tag；不传时全新克隆留在远端默认分支，已有 checkout 更新到 `origin/HEAD`。
+- `-Root` / `-Port` / `-BindAddress` / `-ServiceName`：默认 `C:\Brew` / `17498` / `0.0.0.0` / `Brew`。
+- `-SettingsPath`：默认 `<root>\secrets\settings.env`。
+- `-SummaryModel` / `-VisionModel` / `-OpencodeBase`：摘要/类型判断模型、读图模型、模型网关地址，默认 `deepseek-v4.1-flash` / `qwen-vl-max` / `https://opencode.ai`。视觉模型必须支持图片输入。
+- `-RetentionDays` / `-XhsMinInterval`：数据保留天数和小红书请求最小间隔（秒），默认 `30` / `6.0`。
+- `-WinSwSource`：用本地的 WinSW-x64.exe（2.12.0）代替下载；下载会校验 SHA256。
+- `-HealthTimeoutSeconds`：启动后等待 `/v1/health` 的秒数，默认 180。
+- `-Force`：允许替换不是 git checkout 的 `<root>\app` 目录。
+
+模型、网关、保留期和间隔的优先级：**命令行参数 > 已有 `settings.env` > 内置默认值**。升级时不传这些参数就保留文件里的现有值；`-DryRun` 会打印最终将写入的值。
+
+安装脚本按顺序做这些事：
+
+1. 预检 uv、git、管理员权限、`-AppSource` 与根目录是否安全（不装到盘根、源目录和安装目录不互相嵌套），并对 BeeBox 的端口/根目录/服务名给出冲突告警；端口已被其他进程监听且没有同名服务时，安装前直接报错并提示换 `-Port`（DryRun 只告警）。
+2. 创建固定布局 `C:\Brew\{app,venv,data,secrets,logs}`。
+3. 停止并移除旧的 `Brew` 服务（如果存在）。
+4. `git clone` / 更新 `<root>\app`，需要时检出 `-Tag`。
+5. 在 `<root>\app` 里以 `UV_PROJECT_ENVIRONMENT=<root>\venv` 运行 `uv sync --frozen`，解释器为 `<root>\venv\Scripts\python.exe`。
+6. 读取/合并 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；模型、网关、保留期和间隔按参数 > 文件 > 默认值取值；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
+7. 把 `secrets` 目录 ACL 收紧到 SYSTEM + Administrators。
+8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量只注入 `BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
+9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。
+
+### 升级
+
+重新运行 `install.ps1`（管理员）：
+
+```powershell
+.\deploy\install.ps1 -Tag v0.2.0
+```
+
+脚本会停服务、更新 checkout、重新 `uv sync --frozen`、保留现有 token/key 和模型配置、刷新 `BREW_GIT_COMMIT`、重启服务并做健康检查。不传 `-Tag` 时更新到远端默认分支。
+
+### 卸载
+
+```powershell
+& C:\Brew\secrets\winsw\BrewService.exe stop
+& C:\Brew\secrets\winsw\BrewService.exe uninstall
+Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删除
+```
+
+### 服务管理与日志
+
+```powershell
+& C:\Brew\secrets\winsw\BrewService.exe status
+& C:\Brew\secrets\winsw\BrewService.exe restart
+```
+
+- 应用日志：`C:\Brew\logs\brew-server.log`，UTF-8，10 MiB 轮转、保留 5 份。
+- WinSW 包装日志（应用配置日志之前的 stdout/stderr 和 wrapper 输出）：同一目录下的 `BrewService.out.log`、`BrewService.err.log`、`BrewService.wrapper.log`，按大小轮转、保留 8 份。
+- 服务启动失败时，先看 `BrewService.err.log` / `BrewService.wrapper.log`，再看 `brew-server.log`。
+
+## 凭证与 secret 文件
+
+| 文件 | 内容 | 生效方式 |
+|---|---|---|
+| `C:\Brew\secrets\settings.env` | `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY`、模型与路径配置 | 改后重启服务 |
+| `C:\Brew\secrets\xiaohongshu-cookies.txt` | 小红书 cookie（游客自动获取或手动上传） | 每次请求按 mtime 热加载，不用重启 |
+
+- `settings.env` 是给进程用的环境配置，不是 cookie 仓库；cookie 单独放 `xiaohongshu-cookies.txt`，避免更新 cookie 需要重启。
+- 两个文件都在 `secrets` 下，ACL 只允许 SYSTEM 和 Administrators。
+- 所有凭证接口只写不读：任何 HTTP 响应、日志、错误、OpenAPI 或文件元数据都不会返回 token、模型 key、cookie 内容。`/v1/health` 最多报告 cookie 来源（`absent|guest|uploaded`）。
+- `secrets\winsw\BrewService.xml` 只含非机密路径：它把 `BREW_SETTINGS_FILE` 指向 `secrets\settings.env`，自身不含 token 或模型 key；token/key 的唯一副本在 settings 文件里。
+
+## 环境变量
+
+真实环境变量优先；未设置时从 `BREW_SETTINGS_FILE` 或 `%BREW_ROOT%\secrets\settings.env` 读取。
+
+| 变量 | 默认值 | 说明 |
+|---|---|---|
+| `BREW_API_TOKEN` | 必填 | 所有接口的 Bearer token；安装时自动生成 |
+| `BREW_DATA_DIR` | 必填 | 数据目录（SQLite 等） |
+| `BREW_OPENCODE_API_KEY` | 必填 | opencode go API key；首次安装前必须准备好 |
+| `BREW_SECRETS_DIR` | `<BREW_DATA_DIR>/../secrets` | 密钥目录 |
+| `BREW_DB_PATH` | `<BREW_DATA_DIR>/brew.db` | SQLite 路径 |
+| `BREW_COOKIE_FILE` | `<BREW_SECRETS_DIR>/xiaohongshu-cookies.txt` | 小红书 cookie 文件（与 settings.env 分开） |
+| `BREW_OPENCODE_BASE` | `https://opencode.ai` | opencode go 网关地址 |
+| `BREW_SUMMARY_MODEL` | `deepseek-v4.1-flash` | 摘要/类型判断模型 |
+| `BREW_VISION_MODEL` | `qwen-vl-max` | 读图模型（网关需支持视觉） |
+| `BREW_HTTP_TIMEOUT` | `120` | 模型调用超时（秒） |
+| `BREW_RETENTION_DAYS` | `30` | 采集文件保留天数 |
+| `BREW_XHS_MIN_INTERVAL` | `6.0` | 小红书页面请求之间的最小间隔（秒） |
+| `BREW_RETENTION_INTERVAL` | `3600` | 过期文件清理任务间隔（秒）；启动时也会先清理一次 |
+| `BREW_HOST` / `BREW_PORT` | `0.0.0.0` / `17498` | 监听地址和端口（安装时由参数写入） |
+| `BREW_GIT_COMMIT` | 空 | 部署的 commit，供 health 返回（安装时写入） |
+| `BREW_LOG_DIR` | `<BREW_DATA_DIR>/../logs` | 日志目录 |
+| `BREW_SETTINGS_FILE` | 空 | 额外的 `KEY=VALUE` 配置文件 |
+| `BREW_ROOT` | 空 | 部署根目录，用于找 `secrets/settings.env` |
+
+## 日志
+
+服务写 `<BREW_LOG_DIR>/brew-server.log`，UTF-8，按 10 MiB 轮转、保留 5 份。

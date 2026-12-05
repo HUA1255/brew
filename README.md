@@ -1,346 +1,417 @@
-# brew
+<div align="center">
 
-家里的内容节点：解析链接、采集图文、读图与摘要（见 beebox ADR-0014）。Brew 在局域网里跑 HTTP 服务，替 home 做抓取、读图和模型调用，只返回结构化 JSON。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/banner-dark.png">
+  <img src="docs/assets/banner-light.png" alt="Brew：把链接和素材酿成可用的内容。小红书链接、图片和转写稿经过解析、采集、读图和摘要，变成结构化的 JSON" width="100%">
+</picture>
 
-Brew 是 DSH 系统里的内容节点。DSH 是一套自用的内容工作流：前端负责录音、素材和写作；网关 home 负责编排任务，把转写交给语音节点 [BeeBox](https://github.com/HUA1255/beebox)，把抓取、读图和摘要交给 Brew。Brew 只提供通用的 `/v1` HTTP 接口，不依赖 DSH 的其他部分，单独部署也能用。
+**自己部署的内容节点。**
+
+小红书链接、图片、转写稿和正文进去，出来的是笔记元数据、无水印原图、图上文字和按类型整理好的摘要。<br>
+只返回结构化 JSON，抓取和模型调用都由你自己的机器发起，不需要 GPU。
+
+<p><a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="license"></a> <img src="https://img.shields.io/badge/stack-FastAPI_·_SQLite-0b84fe?style=flat-square" alt="stack"> <img src="https://img.shields.io/badge/version-1.0.0-blue?style=flat-square" alt="version"> <img src="https://img.shields.io/badge/platform-Windows_·_no_GPU-555?style=flat-square" alt="platform"></p>
+
+<p><a href="README.en.md">English</a> · <a href="#快速上手">快速上手</a> · <a href="#ai-agent-部署指南">AI Agent 部署</a> · <a href="docs/api.md">接口说明</a> · <a href="deploy/README.md">部署与运维</a></p>
+
+</div>
+
+---
 
 > **免责声明**：Brew 只用于个人学习和整理自己收藏的内容。抓取小红书页面时请遵守平台的用户协议和 robots 规则，控制请求频率（默认每次页面请求至少间隔 6 秒），不要用于批量采集、转载或商业用途。由此产生的后果由使用者自负。
 
-*English*: Brew is a self-hosted content node: it resolves Xiaohongshu (RedNote) links, collects images and live photos, reads images with a vision model, and summarizes material through an OpenAI-compatible model gateway, exposing a small authenticated `/v1` JSON API. It is a personal project, documented in Chinese, and deployed as a Windows service. Use it only for personal purposes and in compliance with the platform's terms. Licensed under GPL-3.0.
+## 为什么选 Brew
 
-当前版本（v1）已完整实现：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，`kind="summary"` 摘要任务（自动判断类型或指定类型、多份材料、可选背景、兜底、模型错误码），同步的 `POST /v1/resolve`（解析小红书图文/视频链接），`kind="collect"` 采集任务（下载原图与实况视频、文件接口、保留期清理），`kind="read_images"` 读图任务（云端视觉模型逐张读出图上的文字和内容），以及 Windows 原生服务部署（WinSW + uv）。
+| | |
+| --- | --- |
+| 🔗 **链接直接解析** | 粘贴 App 里分享的 `xhslink` 短链、`xiaohongshu.com` 或 `rednote.com` 长链，同步返回笔记类型、标题、作者、话题、互动数和视频地址 |
+| 🖼️ **原图采集** | 下载无水印原图，实况图连同短视频一起下载；文件留在服务端，凭同一个 token 下载，30 天后自动清理 |
+| 👀 **读图** | 云端视觉模型逐张读出图上的文字并概述内容；HEIC、AVIF 和超大图先转成 JPEG；单张失败不拖累其余图片 |
+| 📝 **按类型摘要** | 会议、口述灵感、课程讲座、视频、图文各有一套提示词；不指定类型时先让模型判断，判断不出按会议整理并注明 |
+| 🧺 **多份材料一起摘** | 转写稿、正文、图上文字可以一起提交，图文加视频的混合笔记只出一份摘要 |
+| 🔌 **一套任务接口** | 统一的 `/v1/jobs`，用 `kind` 区分能力；提交、轮询、取结果、取消、重试的写法和 [BeeBox](https://github.com/HUA1255/beebox) 一样 |
+| 💪 **重启不丢任务** | 任务落在 SQLite 里，服务重启后排队和运行中的任务自动重新执行 |
+| 🔒 **凭证只写不读** | 所有接口都要 Bearer token；模型 key 和小红书 cookie 不出现在任何响应、日志和错误里 |
+| 🛠️ **省心的运维** | 作为 Windows 服务运行，开机自启、崩溃 5 秒后自动重启；一个脚本完成首次安装和升级，先 `-DryRun` 看计划 |
 
-## 环境要求
+## 实测表现
 
-- Windows 10/11 或 Windows Server（服务化部署）
-- Python 3.12（由 uv 管理，不需要手动安装）
-- [uv](https://docs.astral.sh/uv/)（安装脚本用它在 `<root>\venv` 建锁定的虚拟环境）
-- [Git for Windows](https://git-scm.com/download/win)（安装脚本用 `git clone` 部署应用）
-- 管理员 PowerShell（安装/升级/卸载服务时）
+数据来自部署在家用 Windows 主机上的真实运行：
 
-端口、根目录、服务名与 BeeBox 分开：
+- **30 条真实笔记**（15 条图文、15 条视频）全部解析成功；`xhslink` 短链和 `rednote.com` 长链都能解析，主页、合集链接按约定拒绝。
+- **一条 9 张图的图文笔记**：解析加采集一次完成，9 个文件全部下载。
+- **HEIC 图**：模型网关拒收 HEIC，转成 JPEG 后重读成功，读出 366 字的图上文字。
+- **视频直链**：解析出的 `video_url` 交给 BeeBox 的媒体直链任务，转写成功；1 小时 19 分钟后复查，3 条直链仍然可用。
+- **测试**：342 个测试全部离线运行，不需要网络、模型 key 和真实小红书页面。
 
-| 项目 | Brew | BeeBox（不要复用） |
-|---|---|---|
-| 端口 | `17498` | `17494` / `17495` / `17497` |
-| 服务名 | `Brew` | `BeeBox` |
-| 根目录 | `C:\Brew` | `C:\BeeBox` |
-| 数据 / 密钥 / 日志 | `C:\Brew\data` / `C:\Brew\secrets` / `C:\Brew\logs` | `C:\BeeBox\...` |
+## 适合用来做什么
 
-默认端口是 `17498`：`17496` 在部分 Windows 机器上被 IP Helper（iphlpsvc）占用，故避开它。
+- **整理收藏的笔记**：把小红书上收藏的图文笔记变成带原图、图上文字和摘要的素材，放进自己的笔记库。
+- **视频笔记转文字**：Brew 解析出视频直链，交给语音转写服务（比如 BeeBox），再把转写稿交回 Brew 做摘要。
+- **录音摘要**：把会议、讲座、口述的转写稿交给 Brew，按类型整理成结构化的 Markdown。
+- **给 AI Agent 加上“看”和“读”的能力**：Agent 调用 `/v1` 拿到结构化的笔记、图上文字和摘要，再做检索、写作或问答。
 
-## 开发：前台运行
+Brew 是 DSH 系统里的内容节点。DSH 是一套自用的内容工作流：前端负责录音、素材和写作；网关 home 负责编排任务，把转写交给语音节点 [BeeBox](https://github.com/HUA1255/beebox)，把抓取、读图和摘要交给 Brew。Brew 只提供通用的 `/v1` 接口，不依赖 DSH 的其他部分，单独部署也能用。
+
+---
+
+## 目录
+
+1. [快速上手](#快速上手)
+2. [AI Agent 部署指南](#ai-agent-部署指南)
+3. [方案选型与理由](#方案选型与理由)
+4. [整体架构](#整体架构)
+5. [已知限制](#已知限制)
+6. [路线图](#路线图)
+7. [配置、接口与开发](#配置接口与开发)
+
+---
+
+## 快速上手
+
+**运行要求**：Windows 10/11 或 Windows Server、[uv](https://docs.astral.sh/uv/)、Git for Windows，以及一个 [opencode go](https://opencode.ai) 模型网关的 API key。Python 3.12 由 uv 按锁文件准备，不需要 GPU。
+
+**生产安装**（注册为 Windows 服务，开机自启、崩溃自动重启），在仓库根目录用管理员 PowerShell 执行：
+
+```powershell
+$env:BREW_OPENCODE_API_KEY = "<opencode go 的 key>"
+powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -Tag v1.0.0
+```
+
+安装脚本生成随机 token，写在 `C:\Brew\secrets\settings.env`。所有接口都要带这个 token：
+
+```powershell
+$env:BREW_API_TOKEN = ((Get-Content C:\Brew\secrets\settings.env | Select-String '^BREW_API_TOKEN=').Line -split '=', 2)[1]
+$h = @{ Authorization = "Bearer $env:BREW_API_TOKEN" }
+Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/health
+```
+
+**解析并采集一条笔记**：
+
+```powershell
+$url = 'https://www.xiaohongshu.com/explore/<笔记 id>?xsec_token=...'
+Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' `
+  -Body (@{ url = $url } | ConvertTo-Json) http://127.0.0.1:17498/v1/resolve      # 同步返回笔记元数据
+$job = Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' `
+  -Body (@{ kind = 'collect'; url = $url } | ConvertTo-Json) http://127.0.0.1:17498/v1/jobs
+Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/jobs/$($job.id)          # 轮询到 succeeded
+Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/jobs/$($job.id)/result   # 正文、话题、文件列表
+```
+
+采集完成后，提交 `{kind: "read_images", source_job_id: <采集任务 id>}` 读图，再把读图结果里的 `material` 作为一份 `kind: "ocr"` 材料提交摘要任务。各任务的请求和结果格式见[接口说明](docs/api.md)。
+
+**开发或临时运行**：
 
 ```powershell
 uv sync
 $env:BREW_API_TOKEN = "换成一个随机串"
 $env:BREW_DATA_DIR = "C:\Brew\data"
-$env:BREW_OPENCODE_API_KEY = "opencode go 的 key"
-uv run python -m brew.server --host 0.0.0.0 --port 17498
+$env:BREW_OPENCODE_API_KEY = "<opencode go 的 key>"
+uv run python -m brew.server --host 127.0.0.1 --port 17498
 ```
 
-也可以把配置写进 `settings.env`（键值对，`#` 开头为注释），用环境变量 `BREW_SETTINGS_FILE` 指向它；未设置时尝试 `%BREW_ROOT%\secrets\settings.env`。真实环境变量优先。
+完整的安装参数、升级、卸载、凭证文件和日志见 [deploy/README.md](deploy/README.md)。
 
-健康检查（所有接口都需要 Bearer）：
+---
 
-```powershell
-curl.exe -H "Authorization: Bearer <BREW_API_TOKEN>" http://127.0.0.1:17498/v1/health
+## AI Agent 部署指南
+
+Brew 的安装、升级和验证全部脚本化，每一步都有可以检查的结果，适合交给 Claude Code、Codex 等编程 Agent 来完成。
+
+### 发给 Agent 的提示词
+
+在目标 Windows 机器上打开 Agent，把下面这段话发给它：
+
+```text
+请在这台 Windows 机器上部署 Brew（https://github.com/HUA1255/brew）。
+先完整阅读仓库 README.md 的「AI Agent 部署指南」和 deploy/README.md，再按步骤执行。
+规则：
+1. 需要管理员权限、会注册或修改系统服务的步骤，先说明要做什么，等我确认后再执行。
+2. 每一步都用指南里的检查方法确认结果，失败时先看日志定位原因，不要跳过或绕过检查。
+3. 不要打印、记录或提交 secrets\settings.env 里的 token、模型 key 和任何 cookie。
+4. 模型 key 由我自己设置到环境变量或 settings.env 里，不要向我索要明文。
+5. 完成后告诉我：安装的版本、服务状态、/v1/health 的结果，以及测试任务的结果。
 ```
 
-`/v1/health` 返回服务状态、文本模型的可达性（探测结果缓存 30 秒，成功和失败都缓存，避免轮询烧额度）、vision 模型是否配置、队列长度和 XHS cookie 来源。任何接口都不返回 token、key、cookie 内容。`/docs`、`/redoc`、`/openapi.json` 默认关闭；契约快照在仓库根目录的 `openapi.json`（每个 operation 都声明 Bearer security scheme）。
+### Agent 执行步骤
 
-## Windows 服务部署
+以下步骤写给 Agent 看。每一步都有“检查”项，满足后再进入下一步。
 
-安装脚本是 `deploy/install.ps1`，服务定义模板是 `deploy/BrewService.xml.template`。脚本兼容 Windows PowerShell 5.1，首次安装和升级都用同一个脚本。
-
-### 先看计划：`-DryRun`
-
-`-DryRun` 只打印将要创建的服务、目录、端口和 settings 键，**不创建目录、不下载、不写文件、不改服务、不需要管理员**，退出码 0。缺少 uv/git 只告警；端口已被监听时也只打印 warning。可以在 Mac 上用 `pwsh` 检查：
+**1. 检查环境（只读）**
 
 ```powershell
-# Windows
+[System.Environment]::OSVersion.Version
+uv --version
+git --version
+Get-NetTCPConnection -LocalPort 17498 -State Listen -ErrorAction SilentlyContinue   # 应为空
+```
+
+检查：上面每条命令都正常输出，17498 端口没有被占用。缺 uv 或 Git 时，先告诉用户，由用户决定是否安装。
+
+**2. 获取代码并切到最新发布版本**
+
+```powershell
+git clone https://github.com/HUA1255/brew.git
+cd brew
+$tag = git describe --tags --abbrev=0
+git checkout $tag
+```
+
+检查：`git status` 干净，`$tag` 形如 `v1.0.0`。
+
+**3. 预演安装（不改动机器）**
+
+```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -DryRun
-
-# macOS / Linux（pwsh），只打印计划，不要求 Windows 路径存在
-pwsh -File deploy/install.ps1 -DryRun -Root 'C:\Brew' -Port 17498
 ```
 
-自定义目标：
+检查：退出码为 0，输出列出了全部安装步骤和将写入的 settings 键，并且没有创建 `C:\Brew`。
+
+**4. 正式安装（需要管理员，先征得用户确认）**
+
+请用户先在当前会话设置 `BREW_OPENCODE_API_KEY`，或提前写进 `C:\Brew\secrets\settings.env`，然后执行：
 
 ```powershell
-.\deploy\install.ps1 -DryRun -Root D:\Brew -Port 18000 -ServiceName BrewDev -BindAddress 127.0.0.1
+powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -Tag $tag
 ```
 
-DryRun 不会打印 `BREW_API_TOKEN` / `BREW_OPENCODE_API_KEY` 的值，只会说明是「保留」还是「安装时生成」。
-
-### 首次安装
-
-从仓库目录以管理员身份运行：
+检查：
 
 ```powershell
-$env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 settings 文件
-.\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -VisionModel deepseek-v4.1-flash
+Get-Service Brew                                     # Status 为 Running
+$env:BREW_API_TOKEN = ((Get-Content C:\Brew\secrets\settings.env | Select-String '^BREW_API_TOKEN=').Line -split '=', 2)[1]
+$h = @{ Authorization = "Bearer $env:BREW_API_TOKEN" }
+Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/health
 ```
 
-可选参数：
+`/v1/health` 返回 200，文本模型可达，vision 模型已配置。token 只放进当前会话的环境变量，不要输出到屏幕。
 
-- `-Tag v1.0.0`：检出指定 tag；不传时全新克隆留在远端默认分支，已有 checkout 更新到 `origin/HEAD`。
-- `-Root` / `-Port` / `-BindAddress` / `-ServiceName`：默认 `C:\Brew` / `17498` / `0.0.0.0` / `Brew`。
-- `-SettingsPath`：默认 `<root>\secrets\settings.env`。
-- `-SummaryModel` / `-VisionModel` / `-OpencodeBase`：摘要/类型判断模型、读图模型、模型网关地址，默认 `deepseek-v4.1-flash` / `qwen-vl-max` / `https://opencode.ai`。视觉模型必须支持图片输入。
-- `-RetentionDays` / `-XhsMinInterval`：数据保留天数和小红书请求最小间隔（秒），默认 `30` / `6.0`。
-- `-WinSwSource`：用本地的 WinSW-x64.exe（2.12.0）代替下载；下载会校验 SHA256。
-- `-HealthTimeoutSeconds`：启动后等待 `/v1/health` 的秒数，默认 180。
-- `-Force`：允许替换不是 git checkout 的 `<root>\app` 目录。
+**5. 端到端验收**
 
-模型、网关、保留期和间隔的优先级：**命令行参数 > 已有 `settings.env` > 内置默认值**。升级时不传这些参数就保留文件里的现有值；`-DryRun` 会打印最终将写入的值。
-
-安装脚本按顺序做这些事：
-
-1. 预检 uv、git、管理员权限、`-AppSource` 与根目录是否安全（不装到盘根、源目录和安装目录不互相嵌套），并对 BeeBox 的端口/根目录/服务名给出冲突告警；端口已被其他进程监听且没有同名服务时，安装前直接报错并提示换 `-Port`（DryRun 只告警）。
-2. 创建固定布局 `C:\Brew\{app,venv,data,secrets,logs}`。
-3. 停止并移除旧的 `Brew` 服务（如果存在）。
-4. `git clone` / 更新 `<root>\app`，需要时检出 `-Tag`。
-5. 在 `<root>\app` 里以 `UV_PROJECT_ENVIRONMENT=<root>\venv` 运行 `uv sync --frozen`，解释器为 `<root>\venv\Scripts\python.exe`。
-6. 读取/合并 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；模型、网关、保留期和间隔按参数 > 文件 > 默认值取值；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
-7. 把 `secrets` 目录 ACL 收紧到 SYSTEM + Administrators。
-8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量只注入 `BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
-9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。
-
-### 升级
-
-重新运行 `install.ps1`（管理员）：
+提交一个摘要任务，不依赖小红书：
 
 ```powershell
-.\deploy\install.ps1 -Tag v0.2.0
+$body = @{ kind = 'summary'; type = '会议'; materials = @(@{ kind = 'transcript'; content = '说话人 1：下周三之前把方案定下来。' }) } | ConvertTo-Json -Depth 4
+$job = Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body $body http://127.0.0.1:17498/v1/jobs
+Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/jobs/$($job.id)/result
 ```
 
-脚本会停服务、更新 checkout、重新 `uv sync --frozen`、保留现有 token/key 和模型配置、刷新 `BREW_GIT_COMMIT`、重启服务并做健康检查。不传 `-Tag` 时更新到远端默认分支。
+检查：任务状态变为 `succeeded`，结果里有 `type` 和 `markdown`。完成后用 `DELETE /v1/jobs/{id}` 删掉测试任务。小红书链接的验收请用户提供一条自己的笔记链接，按[快速上手](#快速上手)里的命令执行。
 
-### 卸载
+**6. 升级**
 
 ```powershell
-& C:\Brew\secrets\winsw\BrewService.exe stop
-& C:\Brew\secrets\winsw\BrewService.exe uninstall
-Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删除
+powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -Tag <新版本>
 ```
 
-### 服务管理与日志
+脚本会停服务、更新代码、重新同步依赖、保留现有 token、key 和模型配置，再重启服务并做健康检查。回滚就是用上一个 tag 再跑一遍。
 
-```powershell
-& C:\Brew\secrets\winsw\BrewService.exe status
-& C:\Brew\secrets\winsw\BrewService.exe restart
+### 出问题时
+
+- 先看 `C:\Brew\logs\brew-server.log`，服务起不来时看同目录的 `BrewService.err.log` 和 `BrewService.wrapper.log`。
+- 读图失败时，日志里有模型网关返回的原因（截断到 500 字，不含图片和 key）。
+- 不要手动修改 `C:\Brew\app` 里的代码，升级时会被覆盖。
+
+---
+
+## 方案选型与理由
+
+### 产品形态：只提供接口的内容节点
+
+Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓取、提示词和模型调用，职责越来越杂。按“网关只编排、节点做加工”的分层，凡是要联网抓取或调大模型的能力都放进 Brew。
+
+**为什么只做接口**
+- 抓取和摘要是被调用的能力，调用方可能是网关、脚本或 AI Agent，没有必要再做一个工作台。
+- Brew 只返回结构化 JSON，不知道调用方把结果渲染成什么样，换一个前端也不用改它。
+- 和 BeeBox 用同一种任务接口，网关只需要一套调用、轮询和重试代码。
+
+### 小红书抓取：移植 XHS-Downloader
+
+| 环节 | 选择 | 理由 |
+| --- | --- | --- |
+| 解析核心 | 移植 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（GPL-3.0） | 链接规则、页面状态解析、原图和视频地址的取法都经过大量用户验证；按 Brew 的 HTTP 服务形态拆成小模块重写，对应关系见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
+| 请求 | `curl_cffi` 模拟 Chrome 指纹 | 普通 HTTP 客户端容易被直接拦下 |
+| cookie | 默认不带；被拦时自动拿一次游客 cookie；仍不行再由用户手动上传 | 不做扫码登录，不保存账号；cookie 单独存文件，更新后不用重启 |
+| 频率 | 同一平台的页面请求至少间隔 6 秒，被拦最多重试一轮，绝不循环 | 对平台友好，也降低被封的风险 |
+| 不做 | 评论、签名接口、批量采集 | 评论要走签名接口，难度高、风险大，也超出个人整理的需要 |
+
+### 模型：云端网关，不用本地 GPU
+
+摘要和读图都走 [opencode go](https://opencode.ai) 的 OpenAI 兼容接口，默认摘要模型 `deepseek-v4.1-flash`，读图模型 `qwen-vl-max`，都可以换。家里唯一的 GPU 留给语音转写；文本和视觉模型用云端的，质量更好，也不用管显存。
+
+### 部署：Windows 原生服务
+
+| 选择 | 理由 |
+| --- | --- |
+| Windows 原生运行，依赖由 **uv** 锁定 | 和 BeeBox 跑在同一台主机上，用同一套工具链；`uv sync --frozen` 保证线上和开发环境一致 |
+| 用 **WinSW** 托管为系统服务 | 开机自启、不需要登录、崩溃后 5 秒自动重启；WinSW 下载后校验 SHA256 |
+| 按 **git tag** 部署 | 线上代码对应一个明确的版本，`/v1/health` 报告部署的 commit |
+| 端口、目录、服务名都和 BeeBox 分开 | 端口 `17498`、根目录 `C:\Brew`、服务名 `Brew`；安装脚本检查冲突 |
+
+### 技术栈
+
+| 层 | 选择 | 理由 |
+| --- | --- | --- |
+| Web 框架 | FastAPI + Uvicorn | 原生生成 OpenAPI，接口契约做成快照测试 |
+| 存储 | SQLite + 本地数据目录 | 单机部署不需要独立的数据库进程 |
+| 任务执行 | 进程内单线程 worker | 任务量小，一次一个最简单，也天然控制了对平台和模型的请求频率 |
+| 抓取 | curl_cffi + lxml | Chrome 指纹 + 页面状态解析 |
+| 模型调用 | httpx | OpenAI 兼容接口，测试里用 `MockTransport` 做假模型 |
+| 图片 | Pillow + pillow-heif | 把模型不支持的格式转成 JPEG |
+| 依赖管理 | uv + `uv.lock` | 可复现、安装快 |
+
+### 安全与数据
+
+- **所有接口都要 Bearer token**，包括 `/v1/health`；不接受放在 URL 参数里的 token，避免它出现在日志里。
+- `/docs`、`/redoc`、`/openapi.json` 默认关闭，契约以仓库里的 `openapi.json` 快照为准。
+- 模型 key、token 只存在 `secrets\settings.env`，小红书 cookie 只存在 `secrets\xiaohongshu-cookies.txt`；`secrets` 目录只有 SYSTEM 和 Administrators 能读。
+- cookie 上传接口**只写不读**，`/v1/health` 最多报告 cookie 来源（`absent` / `guest` / `uploaded`）。
+- 采集的文件默认保留 30 天，到期自动清理；调用方也可以随时删除任务和文件。
+
+---
+
+## 整体架构
+
+### 分层总览
+
+<p align="center">
+  <img src="docs/assets/architecture.png" alt="Brew 整体架构：调用方经 HTTP + Bearer token 访问 /v1 接口层；同步的 resolve 直接调用小红书抓取；任务进入 SQLite 任务表，由进程内 worker 按 kind 分发给采集、读图和摘要；采集经小红书抓取层下载原图到本地文件，读图和摘要经模型客户端调用 opencode go 网关；右侧列出存储、可靠性和安全" width="100%">
+</p>
+
+### 一条笔记怎么走
+
+```text
+POST /v1/resolve（同步）        识别链接 → 抓一次页面 → 解析出类型、元数据、视频地址
+POST /v1/jobs {kind: collect}   → queued
+  └─ worker                     抓页面 → 解析 → 最多 4 并发下载原图和实况视频 → 记录文件
+  └─ succeeded                  结果：正文、话题、作者、互动数、files[]；文件 30 天后清理
+POST /v1/jobs {kind: read_images, source_job_id}
+  └─ worker                     逐张：不支持的格式转 JPEG → 视觉模型读文字和内容
+  └─ succeeded                  结果：每张图的文字和描述，拼好的 material
+POST /v1/jobs {kind: summary, materials: [转写稿 / 正文 / 图上文字]}
+  └─ worker                     （没给类型时）判断类型 → 按类型的提示词生成摘要
+  └─ succeeded                  结果：{type, markdown}
 ```
 
-- 应用日志：`C:\Brew\logs\brew-server.log`，UTF-8，10 MiB 轮转、保留 5 份。
-- WinSW 包装日志（应用配置日志之前的 stdout/stderr 和 wrapper 输出）：同一目录下的 `BrewService.out.log`、`BrewService.err.log`、`BrewService.wrapper.log`，按大小轮转、保留 8 份。
-- 服务启动失败时，先看 `BrewService.err.log` / `BrewService.wrapper.log`，再看 `brew-server.log`。
+视频笔记只解析出 `video_url`，不下载视频；调用方把它交给语音转写服务，转写稿再作为一份 `transcript` 材料交回 Brew 做摘要。
 
-## 凭证与 secret 文件
+### 关键设计
 
-| 文件 | 内容 | 生效方式 |
-|---|---|---|
-| `C:\Brew\secrets\settings.env` | `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY`、模型与路径配置 | 改后重启服务 |
-| `C:\Brew\secrets\xiaohongshu-cookies.txt` | 小红书 cookie（游客自动获取或手动上传） | 每次请求按 mtime 热加载，不用重启 |
+**① 所有能力共用一个任务资源**
 
-- `settings.env` 是给进程用的环境配置，不是 cookie 仓库；cookie 单独放 `xiaohongshu-cookies.txt`，避免更新 cookie 需要重启。
-- 两个文件都在 `secrets` 下，ACL 只允许 SYSTEM 和 Administrators。
-- 所有凭证接口只写不读：任何 HTTP 响应、日志、错误、OpenAPI 或文件元数据都不会返回 token、模型 key、cookie 内容。`/v1/health` 最多报告 cookie 来源（`absent|guest|uploaded`）。
-- `secrets\winsw\BrewService.xml` 只含非机密路径：它把 `BREW_SETTINGS_FILE` 指向 `secrets\settings.env`，自身不含 token 或模型 key；token/key 的唯一副本在 settings 文件里。
+对外只有 `/v1/jobs`（用 `kind` 区分 `summary` / `collect` / `read_images`），状态只有五个：`queued / running / succeeded / failed / cancelled`。细节放在 `stage`、`error_code`、`retryable` 里，错误格式统一为 `{detail, error_code, stage}`。这套形式和 BeeBox 一样，调用方只需要一套轮询逻辑。
 
-## 环境变量
+**② 抓取通过注入的 fetcher 完成**
 
-真实环境变量优先；未设置时从 `BREW_SETTINGS_FILE` 或 `%BREW_ROOT%\secrets\settings.env` 读取。
+页面请求只在应用工厂注入的 fetcher 里发生：生产用 `curl_cffi`，测试用本地样例页面。任何导入或测试路径都不会真的访问小红书，所以全部测试都能离线跑。
 
-| 变量 | 默认值 | 说明 |
-|---|---|---|
-| `BREW_API_TOKEN` | 必填 | 所有接口的 Bearer token；安装时自动生成 |
-| `BREW_DATA_DIR` | 必填 | 数据目录（SQLite 等） |
-| `BREW_OPENCODE_API_KEY` | 必填 | opencode go API key；首次安装前必须准备好 |
-| `BREW_SECRETS_DIR` | `<BREW_DATA_DIR>/../secrets` | 密钥目录 |
-| `BREW_DB_PATH` | `<BREW_DATA_DIR>/brew.db` | SQLite 路径 |
-| `BREW_COOKIE_FILE` | `<BREW_SECRETS_DIR>/xiaohongshu-cookies.txt` | 小红书 cookie 文件（与 settings.env 分开） |
-| `BREW_OPENCODE_BASE` | `https://opencode.ai` | opencode go 网关地址 |
-| `BREW_SUMMARY_MODEL` | `deepseek-v4.1-flash` | 摘要/类型判断模型 |
-| `BREW_VISION_MODEL` | `qwen-vl-max` | 读图模型（网关需支持视觉） |
-| `BREW_HTTP_TIMEOUT` | `120` | 模型调用超时（秒） |
-| `BREW_RETENTION_DAYS` | `30` | 采集文件保留天数 |
-| `BREW_XHS_MIN_INTERVAL` | `6.0` | 小红书页面请求之间的最小间隔（秒） |
-| `BREW_RETENTION_INTERVAL` | `3600` | 过期文件清理任务间隔（秒）；启动时也会先清理一次 |
-| `BREW_HOST` / `BREW_PORT` | `0.0.0.0` / `17498` | 监听地址和端口（安装时由参数写入） |
-| `BREW_GIT_COMMIT` | 空 | 部署的 commit，供 health 返回（安装时写入） |
-| `BREW_LOG_DIR` | `<BREW_DATA_DIR>/../logs` | 日志目录 |
-| `BREW_SETTINGS_FILE` | 空 | 额外的 `KEY=VALUE` 配置文件 |
-| `BREW_ROOT` | 空 | 部署根目录，用于找 `secrets/settings.env` |
+**③ 部分失败不拖累整体**
 
-## 测试
+读图时一张图失败，只在这张图的结果里记错误码，其余图照常返回；全部失败才让任务失败。模型网关返回的错误原因会写进日志，方便判断是格式问题还是额度问题。
 
-```powershell
-uv run pytest -q
+**④ 重启后接着跑**
+
+任务和状态都在 SQLite 里。服务重启时，排队中的任务按原顺序继续，运行中的任务从头重新执行。
+
+**⑤ 接口契约即快照**
+
+仓库根目录的 `openapi.json` 是提交进仓库的接口快照，实现与快照不一致时测试直接失败。
+
+### 目录结构
+
+```text
+brew/
+  api/          /v1 路由：health、jobs、files、resolve、cookies
+  xhs/          小红书链接识别、页面抓取、状态解析、媒体地址、cookie（移植自 XHS-Downloader）
+  worker.py     进程内 worker，按 kind 分发任务
+  collect.py    采集与下载
+  vision.py     读图：格式转换、提示词、结果解析
+  summary.py    类型判断与按类型的摘要提示词
+  llm.py        OpenAI 兼容的模型客户端
+  store.py      SQLite 任务表与文件表
+  retention.py  过期文件清理
+tests/          离线测试与小红书样例页面
+deploy/         安装脚本、WinSW 模板、部署说明
+docs/           接口说明、Agent 用的 issue 和标签约定
+openapi.json    接口契约快照
 ```
 
-测试全部离线（`httpx.MockTransport` 假模型、本地小红书样例页面和假 fetcher），不需要网络和真实 key。部署测试会实际调用 `deploy/install.ps1 -DryRun`，断言退出码、计划输出，以及临时根目录没有被创建（调用 PowerShell 的测试在非 Windows 自动 skip；模板校验照常运行）。改动 HTTP 接口后重新生成契约快照：
+---
+
+## 已知限制
+
+- **平台**：只支持小红书（含 rednote.com）。只处理单条笔记，主页、合集、搜索链接直接拒绝。
+- **依赖非公开页面**：解析依赖小红书网页里的页面状态，平台改版可能导致失效；登录墙和安全验证页只尝试一轮游客 cookie，仍被拦就报 `VIDEO_LOGIN_REQUIRED`，需要手动上传 cookie。
+- **视频**：只返回视频直链，不下载、不转写。直链的有效期还没完整测过（已知 1 小时 19 分钟内有效）。
+- **评论**：不取评论。
+- **模型**：只支持 opencode go 网关的 OpenAI 兼容接口；读图模型必须支持图片输入。
+- **队列**：单 worker，一次只跑一个任务，没有优先级。
+- **用户**：单 token，没有多用户和权限分级，不适合对公网开放。
+- **部署**：服务化部署只支持 Windows；macOS、Linux 可以前台运行和开发。
+
+---
+
+## 路线图
+
+**近期**
+- **essay 任务**：联网检索，写带真实参考文献的短文；抓取拒绝内网和本机地址，重定向逐跳校验。
+- **视频直链时效**：补测 +6 小时、+24 小时的有效性，决定调用方要不要尽快取视频。
+
+**以后**
+- 更多内容平台，每个平台一套链接规则和解析器。
+- 网页正文抓取，作为摘要的一种材料。
+
+---
+
+## 配置、接口与开发
+
+### 环境变量
+
+| 变量 | 说明 |
+| --- | --- |
+| `BREW_API_TOKEN` | 所有接口的 Bearer token；安装时自动生成 |
+| `BREW_DATA_DIR` | 数据目录：数据库和采集的文件 |
+| `BREW_OPENCODE_API_KEY` | opencode go 的 API key |
+| `BREW_SUMMARY_MODEL` / `BREW_VISION_MODEL` | 摘要模型 / 读图模型，默认 `deepseek-v4.1-flash` / `qwen-vl-max` |
+| `BREW_RETENTION_DAYS` | 采集文件保留天数，默认 30 |
+| `BREW_XHS_MIN_INTERVAL` | 小红书页面请求的最小间隔（秒），默认 6 |
+
+真实环境变量优先，未设置时从 `secrets\settings.env` 读取。完整列表见 [deploy/README.md](deploy/README.md#环境变量)。
+
+### 常用接口
+
+| 接口 | 用途 |
+| --- | --- |
+| `GET /v1/health` | 服务状态、模型可达性、队列长度、cookie 来源 |
+| `POST /v1/resolve` | 同步解析一个小红书链接 |
+| `POST /v1/jobs` | 提交 `summary` / `collect` / `read_images` 任务 |
+| `GET /v1/jobs` · `GET /v1/jobs/{id}` | 任务列表 / 任务状态 |
+| `GET /v1/jobs/{id}/result` | 成功后的结果 |
+| `POST /v1/jobs/{id}/cancel` · `/retry` | 取消 / 重试 |
+| `GET /v1/jobs/{id}/files` | 采集到的文件，带下载地址 |
+| `PUT /v1/xiaohongshu/cookies` | 手动上传 cookie，只写不读 |
+
+请求和结果格式、错误码见[接口说明](docs/api.md)，完整契约见 [`openapi.json`](openapi.json)。修改路由或 schema 后重新生成并提交：
 
 ```powershell
 uv run python scripts/export_openapi.py
 ```
 
-## API 摘要
+### 测试
 
-- `GET /v1/health`：服务就绪、模型可达性、队列。
-- `POST /v1/jobs`：提交任务，返回 `201` 和任务对象。
-- `GET /v1/jobs`：列表，支持 `status`、`kind`、`limit`、`offset`。
-- `GET /v1/jobs/{id}`：任务状态（`queued` / `running` / `succeeded` / `failed` / `cancelled`）。
-- `GET /v1/jobs/{id}/result`：成功后的结果；未成功返回 `409`。
-- `POST /v1/jobs/{id}/cancel`：取消排队中或运行中的任务，返回 `200` 和 `cancelled` 任务；其他状态返回 `409`。
-- `POST /v1/jobs/{id}/retry`：重试失败且 `retryable=true` 的任务，复用同一任务 id，返回 `200` 和 `queued` 任务；其他状态返回 `409`。
-- `DELETE /v1/jobs/{id}`：删除已结束的任务，返回 `204`；活动任务返回 `409`。
-- `POST /v1/resolve`：同步解析一个小红书链接，返回笔记元数据和视频地址。
-
-摘要请求：
-
-```json
-{
-  "kind": "summary",
-  "materials": [
-    {"kind": "transcript", "content": "说话人 1：……"},
-    {"kind": "text", "content": "笔记正文……"},
-    {"kind": "ocr", "content": "## 图 1\n文字：……"}
-  ],
-  "type": "图文",
-  "background": {"title": "图文标题", "author": "作者"}
-}
+```powershell
+uv run pytest -q
 ```
 
-`materials` 至少一份，`kind` 为 `transcript` / `text` / `ocr`；多份材料按提交顺序进入提示词，分别标注为「转写稿：」「正文：」「图上文字：」。`type` 为 `null` 或 `会议` / `口述灵感` / `课程讲座` / `视频` / `图文`；指定类型时跳过类型判断，直接使用该类型的提示词（`视频` 和 `图文` 使用「一句话概括 / 要点 / 可以怎么写」三节）。转写稿、正文、读图结果可以一起提交（混合笔记），只生成一份摘要。`background` 可选，只有提供的字段（`title` / `author`）才出现在提示词的背景块里。不指定类型时先让模型判断，判断不出按「会议」整理，并在 Markdown 开头注明。
+测试全部离线：假模型、本地小红书样例页面和假 fetcher，不需要网络和真实 key。部署测试会实际调用 `deploy/install.ps1 -DryRun`，在非 Windows 上自动跳过。
 
-结果：
+### 延伸阅读
 
-```json
-{
-  "job_id": "…",
-  "status": "succeeded",
-  "kind": "summary",
-  "result": {"type": "会议", "markdown": "## 结论\n…"}
-}
-```
+- [docs/api.md](docs/api.md)：接口说明
+- [deploy/README.md](deploy/README.md)：部署与运维
+- [AGENTS.md](AGENTS.md)：开发规范与流程
+- [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)：移植代码的来源和改动
 
-所有错误统一为 `{"detail": "...", "error_code": "UPPER_SNAKE_CASE", "stage": "..."}`。模型失败映射为 `MODEL_UNREACHABLE` / `MODEL_UNAUTHORIZED` / `MODEL_UPSTREAM_ERROR` / `MODEL_BAD_RESPONSE`，任务标记为 `failed` 且 `retryable=true`。
+## License
 
-### 采集（collect）
-
-采集任务抓取一条小红书笔记的页面，解析元数据并下载原图；实况图连同短视频一起下载，纯视频笔记只返回 `video_url`、不下载图片。文件保存在服务端，`files` 是每个文件的元数据，可用 `GET /v1/jobs/{id}/files` 列出、用 `download_url` 下载（同一 Bearer token），保留期过后由清理任务删除。
-
-```json
-{"kind": "collect", "url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=..."}
-```
-
-结果（`{job_id, status, kind, result}` 包装内）：
-
-```json
-{
-  "note_id": "68a1b2c3d4e5f60718293a4b",
-  "canonical_url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=...",
-  "kind": "image",
-  "title": "周末散步",
-  "desc": "沿着河边走了一圈",
-  "author": "小林",
-  "author_id": "5f1a2b3c4d5e6f708192a3b4",
-  "published_at": "2025-11-24T16:00:00+00:00",
-  "tags": ["散步", "城市"],
-  "counts": {"liked": 1200, "collected": 34, "commented": 0, "shared": 3},
-  "video_url": null,
-  "files": [
-    {
-      "id": "…",
-      "filename": "01.jpg",
-      "content_type": "image/jpeg",
-      "size_bytes": 183240,
-      "sha256": "…",
-      "created_at": "2025-11-26T08:00:00+00:00",
-      "download_url": "/v1/jobs/<job_id>/files/<file_id>/content"
-    }
-  ]
-}
-```
-
-`result.kind` 是笔记类型（`image` / `video` / `mixed`），不是任务类型。图片按 `imageList` 顺序下载，文件名形如 `01.jpg`；实况图的视频文件名带 `-live`（如 `01-live.mp4`）。纯视频笔记的 `files` 为空数组，视频地址在 `video_url`。`files` 与 `GET /v1/jobs/{id}/files` 的 `items` 一致。
-
-### 读图（read_images）
-
-读图任务把某次采集得到的图片交给云端视觉模型，逐张读出图片上的文字并概述内容。读图使用 `BREW_VISION_MODEL`，默认 `qwen-vl-max`；它必须是 opencode go 网关支持视觉输入的模型（可用 `BREW_VISION_MODEL` 换成网关上可用的其他视觉模型）。读图在云端完成，不使用本地 GPU。
-
-```json
-{
-  "kind": "read_images",
-  "source_job_id": "<collect 任务 id>",
-  "file_ids": ["<文件 id>", "<文件 id>"]
-}
-```
-
-`file_ids` 可以省略或为空数组，表示该采集任务的全部图片文件，按存储顺序；显式给出时按给出顺序去重后逐张处理。来源任务必须已经成功并且还有图片文件；未知文件或不属于该任务的文件返回 `404 FILE_NOT_FOUND`，非图片文件（如 `video/mp4`）返回 `422 INVALID_REQUEST`。
-
-发给模型前，网关不接受的格式（HEIC/HEIF、AVIF 等）和超过 5 MiB 或长边 4096 的图会先解码并转成 JPEG；已经是 webp/png/jpeg/gif 且未超限的图原样发送。转换失败的单张图会标记为 `INVALID_IMAGE`（不可重试），不影响其余图片。
-
-单张图读取失败（模型错误或图片无法解码）只在该图的 `error_code` / `error` 里记录，其余图片照常返回；只有全部图片都失败时任务才 `failed`。全部失败时沿用第一张图的错误码：`MODEL_*` 可重试，`INVALID_IMAGE` 不可重试。重试会重新读全部图片。
-
-结果（`{job_id, status, kind, result}` 包装内）：
-
-```json
-{
-  "source_job_id": "…",
-  "images": [
-    {"file_id": "…", "filename": "01.jpg", "text": "图上的文字", "description": "一句话描述", "error_code": null, "error": null},
-    {"file_id": "…", "filename": "02.heic", "text": "", "description": "", "error_code": "INVALID_IMAGE", "error": "图片无法解码（格式不支持或文件损坏）：…"}
-  ],
-  "material": "## 图 1\n文字：…\n内容：…\n\n## 图 2\n…"
-}
-```
-
-`material` 只拼接读取成功的图片，并按成功顺序重新编号；可以直接作为摘要任务的一份 `kind="ocr"` 材料（图上文字）提交，例如 `{"kind":"summary","materials":[{"kind":"ocr","content":"<material>"}],"type":"图文"}`。
-
-### 解析小红书链接
-
-```json
-{"url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=..."}
-```
-
-支持 `xhslink.com` / `xhslink.cn` 短链，以及 `xiaohongshu.com` / `rednote.com` 的 `explore`、`discovery/item`、`user/profile/<作者>/<笔记>` 长链；完整 query（含 `xsec_token`）会保留在 `canonical_url` 里。短链会在同一次页面请求里跟随重定向，并复用返回的 HTML。主页、合集、搜索等非单条笔记链接返回 `UNSUPPORTED_URL`。
-
-```json
-{
-  "platform": "xiaohongshu",
-  "kind": "image",
-  "canonical_url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=...",
-  "title": "周末散步",
-  "author": "小林",
-  "published_at": "2025-11-24T16:00:00+00:00",
-  "tags": ["散步", "城市"],
-  "counts": {"liked": 1200, "collected": 34, "commented": 0, "shared": 3},
-  "video_url": null
-}
-```
-
-`kind` 为 `image`（图文/实况图）、`video`（纯视频）或 `mixed`（视频图集）。`video_url` 有原片 `originVideoKey` 时优先返回原片地址，否则返回 stream 中分辨率最高的一路；没有视频时为 `null`。
-
-错误码（`stage` 均为 `resolve`）：
-
-| HTTP | `error_code` | 说明 | 可重试 |
-|---|---|---|---|
-| 400 | `INVALID_URL` | 不是合法的小红书链接 | 否 |
-| 400 | `UNSUPPORTED_URL` | 主页、合集、搜索等非单条笔记链接 | 否 |
-| 502 | `DOWNLOAD_NETWORK_ERROR` | 页面网络请求失败 | 是 |
-| 504 | `DOWNLOAD_TIMEOUT` | 页面请求超时 | 是 |
-| 502 | `VIDEO_LOGIN_REQUIRED` | 落到登录页或安全验证页；最多一轮游客 cookie 升级后仍被拦 | 是 |
-
-同一平台的页面请求之间至少间隔 `BREW_XHS_MIN_INTERVAL` 秒（包括游客 cookie 升级时对首页的请求）。媒体 CDN 下载最多 4 并发，不额外 sleep。验证页/登录页最多触发一轮 cookie 升级：请求首页拿游客 cookie，然后重试原链接一次；第二次仍被拦就直接返回 `VIDEO_LOGIN_REQUIRED`，绝不循环。页面抓取通过应用工厂注入的 fetcher 完成（生产使用 `curl_cffi` 的 Chrome 指纹；测试使用本地样例页面）。
-
-## 致谢与许可
-
-Brew 的小红书解析核心代码移植自 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（Copyright (C) JoeanAmier and contributors，GPL-3.0，上游 commit `e4fc8a61630bbe59c5002e1461302ff90eb1172b`）。移植文件、修改内容和上游对应关系见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
-
-由于包含 GPL-3.0 衍生代码，Brew 整体以 GNU General Public License v3.0 发布，完整许可证见 [LICENSE](LICENSE)。
-
-## 日志
-
-服务写 `<BREW_LOG_DIR>/brew-server.log`，UTF-8，按 10 MiB 轮转、保留 5 份。
+Brew 的小红书解析核心代码移植自 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（Copyright (C) JoeanAmier and contributors，GPL-3.0，上游 commit `e4fc8a61630bbe59c5002e1461302ff90eb1172b`）。由于包含 GPL-3.0 衍生代码，Brew 整体以 [GPL-3.0](LICENSE) 发布。

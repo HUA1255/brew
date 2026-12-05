@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>Brew banner</title>
+<!--
+  README 宣传横幅的源文件。1280×640，浅色 / 深色两套主题。
+  重新生成 PNG（在仓库根目录执行）：
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+      --force-device-scale-factor=2 --window-size=1280,640 \
+      --screenshot=docs/assets/banner-light.png "file://$PWD/docs/assets/banner.html?theme=light"
+  深色版把 light 换成 dark。卡片里的笔记是编出来的样例，和 tests/samples 一致。
+-->
+<style>
+  :root {
+    --bg: #fbf7f3;
+    --bg-glow: rgba(176, 106, 58, 0.15);
+    --ink: #1d1a17;
+    --muted: #6d655d;
+    --line: #e8dfd5;
+    --card: #ffffff;
+    --card-shadow: 0 24px 60px rgba(60, 35, 15, 0.12), 0 2px 6px rgba(60, 35, 15, 0.06);
+    --chip: #f4ede6;
+    --brew: #a8592a;
+    --brew-soft: #fbeadf;
+    --teal: #0f9d8a;
+    --violet: #7c5cdb;
+    --tile1: #f2c9a5; --tile2: #c7dcd3; --tile3: #d9cdf0; --tile4: #f0d9a8;
+  }
+  :root[data-theme="dark"] {
+    --bg: #121113;
+    --bg-glow: rgba(214, 135, 82, 0.14);
+    --ink: #f3eee8;
+    --muted: #a49c93;
+    --line: #2b2a2e;
+    --card: #1b1a1e;
+    --card-shadow: 0 24px 60px rgba(0, 0, 0, 0.45), 0 0 0 1px #2b2a2e;
+    --chip: #232227;
+    --brew: #d98b57;
+    --brew-soft: #2e2219;
+    --teal: #2cc4ad;
+    --violet: #a48af0;
+    --tile1: #6b4a33; --tile2: #2f5249; --tile3: #4a3f6b; --tile4: #6b5a30;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    background:
+      radial-gradient(900px 500px at 92% -10%, var(--bg-glow), transparent 60%),
+      radial-gradient(700px 420px at -5% 110%, var(--bg-glow), transparent 60%),
+      var(--bg);
+    color: var(--ink);
+    font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    position: relative;
+  }
+  .dots { position: absolute; inset: 0; opacity: .6; pointer-events: none; }
+
+  header { position: absolute; left: 72px; top: 58px; display: flex; align-items: center; gap: 20px; }
+  .logo { width: 64px; height: 64px; }
+  .brand h1 { font-size: 46px; font-weight: 800; letter-spacing: -1px; line-height: 1; }
+  .brand h1 span { color: var(--brew); }
+  .brand p { margin-top: 10px; font-size: 22px; font-weight: 600; }
+  .brand p em { font-style: normal; color: var(--muted); font-weight: 500; font-size: 17px; margin-left: 12px; letter-spacing: .2px; }
+
+  .label { font-size: 13px; font-weight: 700; letter-spacing: 2px; color: var(--muted); text-transform: uppercase; margin-bottom: 14px; }
+
+  .sources { position: absolute; left: 72px; top: 214px; width: 360px; }
+  .link {
+    display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 16px;
+    border-radius: 12px; background: var(--card); border: 1px solid var(--line);
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 14px; color: var(--ink);
+    box-shadow: 0 6px 18px rgba(60, 35, 15, 0.06);
+  }
+  .link svg { width: 18px; height: 18px; color: var(--brew); flex: none; }
+  .link b { color: var(--brew); font-weight: 700; }
+  .thumbs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px; }
+  .thumbs i { display: block; height: 56px; border-radius: 10px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 14px; border-radius: 18px;
+    background: var(--chip); border: 1px solid var(--line); font-size: 15px; font-weight: 600;
+  }
+  .chip svg { width: 16px; height: 16px; flex: none; }
+
+  .engine { position: absolute; left: 458px; top: 214px; width: 132px; }
+  .steps { position: relative; display: flex; flex-direction: column; gap: 14px; width: 132px; }
+  .steps::before {
+    content: ""; position: absolute; left: 50%; top: 18px; bottom: 18px; width: 0;
+    border-left: 2.5px dashed var(--brew); opacity: .55; z-index: 0;
+  }
+  .out { position: absolute; left: 136px; top: 108px; width: 22px; height: 40px; }
+  .step {
+    position: relative; z-index: 1; height: 38px; border-radius: 10px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 15px; font-weight: 700; color: var(--brew);
+    background: var(--brew-soft); border: 1px solid color-mix(in srgb, var(--brew) 35%, transparent);
+  }
+
+  .card {
+    position: absolute; right: 64px; top: 172px; width: 600px;
+    background: var(--card); border-radius: 20px; box-shadow: var(--card-shadow); padding: 22px 26px;
+  }
+  .card-head {
+    display: flex; align-items: center; justify-content: space-between;
+    padding-bottom: 14px; border-bottom: 1px solid var(--line); margin-bottom: 16px;
+  }
+  .file { display: flex; align-items: center; gap: 10px; font-size: 15px; font-weight: 700; }
+  .file small { color: var(--muted); font-weight: 500; font-size: 13px; }
+  .status {
+    font-size: 12px; font-weight: 700; color: var(--teal); letter-spacing: .5px;
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+    background: color-mix(in srgb, var(--teal) 14%, transparent);
+  }
+  .status i { width: 7px; height: 7px; border-radius: 50%; background: var(--teal); display: block; }
+  .row { display: grid; grid-template-columns: 82px 1fr; gap: 0 12px; margin-bottom: 14px; }
+  .k { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 12px; color: var(--muted); padding-top: 3px; font-weight: 700; letter-spacing: .3px; }
+  .v { font-size: 15px; line-height: 1.6; }
+  .tags { display: flex; gap: 6px; margin-top: 6px; }
+  .tag { font-size: 12px; font-weight: 700; color: var(--brew); padding: 2px 8px; border-radius: 6px; background: var(--brew-soft); }
+  .imgs { display: flex; gap: 6px; }
+  .imgs span {
+    width: 46px; height: 46px; border-radius: 8px; display: flex; align-items: flex-end; justify-content: flex-end;
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 10px; font-weight: 700; color: rgba(0,0,0,.45); padding: 3px 4px;
+  }
+  .ocr { border-left: 3px solid var(--violet); padding-left: 10px; color: var(--ink); }
+  .ocr small { display: block; font-size: 12px; color: var(--violet); font-weight: 700; margin-bottom: 2px; }
+  .md h4 { font-size: 13px; font-weight: 800; color: var(--teal); margin-bottom: 2px; }
+  .md p { font-size: 15px; line-height: 1.55; }
+  .foot {
+    margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line);
+    display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted);
+  }
+  .fmt {
+    font-family: "SF Mono", Menlo, Consolas, monospace; font-weight: 700; font-size: 12px;
+    padding: 3px 8px; border-radius: 6px; color: var(--ink); background: var(--chip); border: 1px solid var(--line);
+  }
+
+  footer { position: absolute; left: 72px; bottom: 44px; display: flex; gap: 22px; font-size: 15px; font-weight: 600; color: var(--muted); }
+  footer span { display: inline-flex; align-items: center; gap: 8px; }
+  footer span::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--brew); }
+</style>
+</head>
+<body>
+<svg class="dots" viewBox="0 0 1280 640" aria-hidden="true">
+  <defs>
+    <pattern id="dot" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1.6" fill="var(--line)"/>
+    </pattern>
+    <linearGradient id="fade" x1="0" x2="1">
+      <stop offset="0.55" stop-color="#fff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="1"/>
+    </linearGradient>
+    <mask id="m"><rect width="1280" height="640" fill="url(#fade)"/></mask>
+  </defs>
+  <rect width="1280" height="640" fill="url(#dot)" mask="url(#m)"/>
+</svg>
+
+<header>
+  <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+    <rect x="4" y="4" width="56" height="56" rx="16" fill="var(--brew)"/>
+    <path d="M17 26 h24 v10 a12 12 0 0 1 -24 0 z" fill="#fff"/>
+    <path d="M41 29 h3 a5 5 0 0 1 0 10 h-3" fill="none" stroke="#fff" stroke-width="3.5"/>
+    <g stroke="#fff" stroke-width="3" stroke-linecap="round" fill="none" opacity=".9">
+      <path d="M23 20 c-2 -3 2 -5 0 -8"/>
+      <path d="M30 20 c-2 -3 2 -5 0 -8"/>
+      <path d="M37 20 c-2 -3 2 -5 0 -8"/>
+    </g>
+  </svg>
+  <div class="brand">
+    <h1>Br<span>ew</span></h1>
+    <p>把链接和素材酿成可用的内容<em>Links in. Usable content out.</em></p>
+  </div>
+</header>
+
+<section class="sources">
+  <div class="label">Input</div>
+  <div class="link">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6.5 9.5l3-3M7 4.5l1.2-1.2a2.8 2.8 0 0 1 4 4L11 8.5M9 11.5l-1.2 1.2a2.8 2.8 0 0 1-4-4L5 7.5"/></svg>
+    <span><b>xhslink.com</b>/o/…</span>
+  </div>
+  <div class="thumbs">
+    <i style="background:var(--tile1)"></i><i style="background:var(--tile2)"></i><i style="background:var(--tile3)"></i><i style="background:var(--tile4)"></i>
+  </div>
+  <div class="chips">
+    <span class="chip">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><circle cx="5.5" cy="6" r="1.3"/><path d="M2 12l4-4 3 3 2-2 3 3"/></svg>
+      图文 · 实况图
+    </span>
+    <span class="chip">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="3" width="13" height="10" rx="2"/><path d="M6.5 6v4l3.5-2z" fill="currentColor"/></svg>
+      视频笔记
+    </span>
+    <span class="chip">
+      <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 1.5h5.5L13 5v9.5H4z"/><path d="M6 8.5h5M6 11h3.5"/></svg>
+      转写稿 · 正文
+    </span>
+  </div>
+</section>
+
+<section class="engine">
+  <div class="label">Pipeline</div>
+  <div class="steps">
+    <div class="step">解析</div>
+    <div class="step">采集原图</div>
+    <div class="step">读图</div>
+    <div class="step">按类型摘要</div>
+  </div>
+  <svg class="out" viewBox="0 0 22 40" aria-hidden="true">
+    <path d="M5 6 L17 20 L5 34" fill="none" stroke="var(--brew)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  </svg>
+</section>
+
+<section class="card">
+  <div class="card-head">
+    <div class="file">
+      <svg width="18" height="18" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="2.5" width="13" height="11" rx="2"/><circle cx="5.5" cy="6" r="1.3"/><path d="M2 12l4-4 3 3 2-2 3 3"/></svg>
+      周末散步 <small>小林 · 图文 · 4 张图</small>
+    </div>
+    <span class="status"><i></i>SUCCEEDED</span>
+  </div>
+
+  <div class="row">
+    <div class="k">collect</div>
+    <div>
+      <div class="imgs">
+        <span style="background:var(--tile1)">01</span><span style="background:var(--tile2)">02</span><span style="background:var(--tile3)">03</span><span style="background:var(--tile4)">04</span>
+      </div>
+      <div class="tags"><span class="tag">#散步</span><span class="tag">#城市</span><span class="tag">♥ 1200</span></div>
+    </div>
+  </div>
+
+  <div class="row">
+    <div class="k">read</div>
+    <div class="v ocr"><small>图 1 · 图上文字</small>沿河步道 3.2 km · 傍晚六点的光最好看</div>
+  </div>
+
+  <div class="row">
+    <div class="k">summary</div>
+    <div class="md">
+      <h4>一句话概括</h4>
+      <p>一条适合傍晚走的沿河散步路线，全程约 3 公里。</p>
+      <h4 style="margin-top:8px">要点</h4>
+      <p>傍晚光线最好 · 全程平路 · 终点有咖啡店</p>
+    </div>
+  </div>
+
+  <div class="foot">
+    结果 <span class="fmt">JSON</span><span class="fmt">Markdown</span>
+    <span style="margin-left:auto">GET /v1/jobs/{id}/result</span>
+  </div>
+</section>
+
+<footer>
+  <span>统一 /v1 接口</span>
+  <span>不需要 GPU</span>
+  <span>凭证只写不读</span>
+  <span>GPL-3.0</span>
+</footer>
+
+<script>
+  const params = new URLSearchParams(location.search);
+  if (params.get("theme") === "dark") document.documentElement.dataset.theme = "dark";
+</script>
+</body>
+</html>

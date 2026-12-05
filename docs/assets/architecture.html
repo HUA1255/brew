@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>整体架构</title>
+<!--
+  README 架构图的源文件。1280 宽，高度按内容。英文版是 architecture.en.html。
+  重新生成 PNG（在仓库根目录执行）：
+    "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --hide-scrollbars \
+      --force-device-scale-factor=2 --window-size=1280,960 \
+      --screenshot=docs/assets/architecture.png "file://$PWD/docs/assets/architecture.html"
+-->
+<style>
+/* 配色沿用 Brew README 首图。 */
+:root {
+  --bg: #fbf7f3;
+  --glow: rgba(176, 106, 58, 0.13);
+  --ink: #1d1a17;
+  --muted: #6d655d;
+  --faint: #9a9087;
+  --line: #e8dfd5;
+  --card: #ffffff;
+  --shadow: 0 14px 36px rgba(60, 35, 15, 0.10), 0 1px 4px rgba(60, 35, 15, 0.06);
+  --chip: #f4ede6;
+  --brew: #a8592a;
+  --brew-ink: #8a4520;
+  --brew-soft: #fbeadf;
+  --teal: #0f9d8a;
+  --teal-soft: #e2f5f1;
+  --violet: #7c5cdb;
+  --violet-soft: #efeafc;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1280px; }
+html { background: var(--bg); }
+body {
+  min-height: 100vh;
+  background:
+    radial-gradient(800px 420px at 95% -10%, var(--glow), transparent 60%),
+    radial-gradient(700px 400px at -5% 110%, var(--glow), transparent 60%),
+    var(--bg);
+  color: var(--ink);
+  font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  padding: 48px 64px 52px;
+}
+.title { display: flex; align-items: baseline; gap: 14px; margin-bottom: 30px; }
+.title h1 { font-size: 30px; font-weight: 800; letter-spacing: -.3px; }
+.title h1 span { color: var(--brew); }
+.title p { font-size: 16px; color: var(--muted); font-weight: 500; }
+.card { background: var(--card); border-radius: 16px; box-shadow: var(--shadow); border: 1px solid var(--line); }
+.pill {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 16px;
+  background: var(--chip); border: 1px solid var(--line); font-size: 14px; font-weight: 600; white-space: nowrap;
+}
+.pill small { font-weight: 500; color: var(--muted); font-size: 12px; }
+.dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; flex: none; }
+
+.wrap { display: grid; grid-template-columns: 1fr 230px; gap: 22px; }
+.stack { display: flex; flex-direction: column; }
+.layer { display: grid; grid-template-columns: 150px 1fr; align-items: center; gap: 18px; padding: 18px 22px; }
+.layer .name h3 { font-size: 17px; font-weight: 800; }
+.layer .name p { margin-top: 4px; font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.row { display: flex; flex-wrap: wrap; gap: 10px; }
+.arrow { height: 30px; display: flex; align-items: center; padding-left: 96px; gap: 10px; font-size: 12.5px; color: var(--muted); }
+.arrow svg { width: 14px; height: 30px; flex: none; }
+.clients { background: transparent; border: 1.5px dashed var(--line); box-shadow: none; }
+.api .pill { background: var(--brew-soft); border-color: color-mix(in srgb, var(--brew) 30%, transparent); color: var(--brew-ink);
+  font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13.5px; }
+.api .pill small { font-family: "PingFang SC", system-ui, sans-serif; color: var(--brew-ink); opacity: .75; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+.box { border-radius: 12px; background: var(--chip); border: 1px solid var(--line); padding: 11px 13px; }
+.box h4 { font-size: 14px; font-weight: 800; display: flex; align-items: center; gap: 6px; }
+.box h4 code { font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 12px; font-weight: 700; color: var(--brew-ink);
+  background: var(--brew-soft); padding: 1px 6px; border-radius: 6px; }
+.box p { font-size: 12.5px; color: var(--muted); margin-top: 4px; line-height: 1.45; }
+.box.wide { grid-column: span 3; display: flex; align-items: center; gap: 14px; }
+.box.wide h4 { white-space: nowrap; flex: none; }
+.box.wide p { margin-top: 0; }
+.adapter { border: 2px solid var(--brew); }
+.halves { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.half { border-radius: 12px; padding: 11px 13px; }
+.half.xhs { background: var(--brew-soft); }
+.half.llm { background: var(--violet-soft); }
+.half h4 { font-size: 14px; font-weight: 800; }
+.half.xhs h4 { color: var(--brew-ink); } .half.llm h4 { color: var(--violet); }
+.half p { font-size: 12.5px; color: var(--muted); margin-top: 3px; line-height: 1.45; }
+.half .swap { display: flex; gap: 6px; margin-top: 7px; }
+.half .swap span { font-size: 11.5px; font-weight: 700; padding: 2px 7px; border-radius: 6px; background: #fff; border: 1px solid var(--line); }
+.half .swap span.test { color: var(--teal); }
+.external { background: transparent; border: 1.5px dashed var(--line); box-shadow: none; }
+
+.side { display: flex; flex-direction: column; gap: 16px; }
+.side .card { padding: 18px; }
+.side h3 { font-size: 16px; font-weight: 800; display: flex; align-items: center; gap: 8px; }
+.side ul { list-style: none; margin-top: 10px; display: flex; flex-direction: column; gap: 7px; }
+.side li { font-size: 13px; color: var(--muted); line-height: 1.45; padding-left: 14px; position: relative; }
+.side li::before { content: ""; position: absolute; left: 0; top: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--brew); }
+.db { width: 22px; height: 22px; }
+</style>
+</head>
+<body>
+  <div class="title"><h1>Br<span>ew</span> 整体架构</h1><p>任务按 kind 分发；抓取和模型调用都经过可替换的适配层</p></div>
+
+  <div class="wrap">
+    <div class="stack">
+      <div class="card layer clients">
+        <div class="name"><h3>调用方</h3><p>只拿结构化 JSON</p></div>
+        <div class="row"><span class="pill">网关 home</span><span class="pill">脚本</span><span class="pill">AI Agent</span><span class="pill">你的应用</span></div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 14 30"><path d="M7 0V26M1 20l6 7 6-7" stroke="#a8592a" stroke-width="2" fill="none"/></svg>HTTP + Bearer token</div>
+
+      <div class="card layer api">
+        <div class="name"><h3>/v1 接口层</h3><p>契约 = 提交进仓库的<br>openapi.json 快照</p></div>
+        <div class="row">
+          <span class="pill">/v1/resolve <small>同步</small></span>
+          <span class="pill">/v1/jobs</span>
+          <span class="pill">/v1/jobs/{id}/files</span>
+          <span class="pill">/v1/xiaohongshu/cookies <small>只写</small></span>
+          <span class="pill">/v1/health</span>
+        </div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 14 30"><path d="M7 0V26M1 20l6 7 6-7" stroke="#a8592a" stroke-width="2" fill="none"/></svg>任务写进 SQLite，resolve 直接走抓取层</div>
+
+      <div class="card layer">
+        <div class="name"><h3>任务层</h3><p>进程内单线程 worker<br>按 kind 分发</p></div>
+        <div class="grid3">
+          <div class="box"><h4><code>collect</code>采集</h4><p>抓页面、解析，最多 4 并发下载原图和实况视频</p></div>
+          <div class="box"><h4><code>read_images</code>读图</h4><p>不支持的格式转 JPEG，逐张读，单张失败不拖累</p></div>
+          <div class="box"><h4><code>summary</code>摘要</h4><p>判断类型，按类型的提示词整理多份材料</p></div>
+          <div class="box wide"><h4>任务生命周期</h4><p>queued → running → succeeded / failed / cancelled · 取消、重试、重启后重新执行 · 文件 30 天后清理</p></div>
+        </div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 14 30"><path d="M7 0V26M1 20l6 7 6-7" stroke="#a8592a" stroke-width="2" fill="none"/></svg></div>
+
+      <div class="card layer adapter">
+        <div class="name"><h3>适配层</h3><p>由应用工厂注入<br>测试时换成替身</p></div>
+        <div class="halves">
+          <div class="half xhs"><h4>小红书抓取</h4><p>链接识别、页面状态解析、媒体地址、游客 cookie；移植自 XHS-Downloader</p>
+            <div class="swap"><span>curl_cffi · Chrome 指纹</span><span class="test">样例页面</span></div></div>
+          <div class="half llm"><h4>模型客户端</h4><p>OpenAI 兼容接口；上游错误写进日志，不含图片和 key</p>
+            <div class="swap"><span>httpx</span><span class="test">MockTransport 假模型</span></div></div>
+        </div>
+      </div>
+      <div class="arrow"><svg viewBox="0 0 14 30"><path d="M7 0V26M1 20l6 7 6-7" stroke="#a8592a" stroke-width="2" fill="none"/></svg>页面请求至少间隔 6 秒</div>
+
+      <div class="card layer external">
+        <div class="name"><h3>外部服务</h3><p>Brew 自己不跑模型<br>不需要 GPU</p></div>
+        <div class="row"><span class="pill">小红书网页 · 图片 CDN</span><span class="pill">opencode go 网关</span><span class="pill">摘要模型 <small>deepseek-v4.1-flash</small></span><span class="pill">读图模型 <small>qwen-vl-max</small></span></div>
+      </div>
+    </div>
+
+    <div class="side">
+      <div class="card">
+        <h3><svg class="db" viewBox="0 0 24 24" fill="none" stroke="#a8592a" stroke-width="2"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>本地存储</h3>
+        <ul><li>SQLite：任务表、文件表</li><li>数据目录：采集的原图和视频</li><li>secrets：token、key、cookie</li></ul>
+      </div>
+      <div class="card">
+        <h3><span class="dot" style="background:var(--teal)"></span>可靠性</h3>
+        <ul><li>重启后任务自动重新执行</li><li>读图部分失败照常返回</li><li>被拦最多一轮游客 cookie，不循环</li><li>342 个离线测试</li></ul>
+      </div>
+      <div class="card">
+        <h3><span class="dot" style="background:var(--violet)"></span>安全</h3>
+        <ul><li>所有接口都要 token</li><li>拒收 URL 里的 token</li><li>key 和 cookie 只写不读</li><li>secrets 只有管理员能读</li></ul>
+      </div>
+      <div class="card">
+        <h3><span class="dot" style="background:var(--brew)"></span>运行形态</h3>
+        <ul><li>Windows 原生服务（WinSW）</li><li>uv 锁定依赖，按 git tag 部署</li><li>端口 17498，和 BeeBox 分开</li></ul>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

@@ -2,6 +2,12 @@
 
 家里的内容节点：解析链接、采集图文、读图与摘要（见 beebox ADR-0014）。Brew 在局域网里跑 HTTP 服务，替 home 做抓取、读图和模型调用，只返回结构化 JSON。
 
+Brew 是 DSH 系统里的内容节点。DSH 是一套自用的内容工作流：前端负责录音、素材和写作；网关 home 负责编排任务，把转写交给语音节点 [BeeBox](https://github.com/HUA1255/beebox)，把抓取、读图和摘要交给 Brew。Brew 只提供通用的 `/v1` HTTP 接口，不依赖 DSH 的其他部分，单独部署也能用。
+
+> **免责声明**：Brew 只用于个人学习和整理自己收藏的内容。抓取小红书页面时请遵守平台的用户协议和 robots 规则，控制请求频率（默认每次页面请求至少间隔 6 秒），不要用于批量采集、转载或商业用途。由此产生的后果由使用者自负。
+
+*English*: Brew is a self-hosted content node: it resolves Xiaohongshu (RedNote) links, collects images and live photos, reads images with a vision model, and summarizes material through an OpenAI-compatible model gateway, exposing a small authenticated `/v1` JSON API. It is a personal project, documented in Chinese, and deployed as a Windows service. Use it only for personal purposes and in compliance with the platform's terms. Licensed under GPL-3.0.
+
 当前版本（v1）已完整实现：FastAPI 骨架、SQLite 任务表、进程内 worker、Bearer 鉴权、`/v1/health`，`kind="summary"` 摘要任务（自动判断类型或指定类型、多份材料、可选背景、兜底、模型错误码），同步的 `POST /v1/resolve`（解析小红书图文/视频链接），`kind="collect"` 采集任务（下载原图与实况视频、文件接口、保留期清理），`kind="read_images"` 读图任务（云端视觉模型逐张读出图上的文字和内容），以及 Windows 原生服务部署（WinSW + uv）。
 
 ## 环境要求

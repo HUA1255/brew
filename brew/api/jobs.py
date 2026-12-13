@@ -90,8 +90,18 @@ class ReadImagesJobRequest(BaseModel):
         return value
 
 
+class EssayJobRequest(BaseModel):
+    """检索并抓取网页后撰写带数字引用的中文短文。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["essay"]
+    prompt: str = Field(default="", max_length=200)
+    avoid_titles: list[str] = Field(default_factory=list, max_length=100)
+
+
 JobRequest = Annotated[
-    Union[SummaryJobRequest, CollectJobRequest, ReadImagesJobRequest],
+    Union[SummaryJobRequest, CollectJobRequest, ReadImagesJobRequest, EssayJobRequest],
     Field(discriminator="kind"),
 ]
 
@@ -103,7 +113,13 @@ class JobResponse(BaseModel):
     stage: str
     progress: float
     error: str | None
-    error_code: str | None
+    error_code: str | None = Field(
+        description=(
+            "essay 不可重试：SEARCH_NOT_CONFIGURED。可重试：SEARCH_UNREACHABLE、"
+            "SEARCH_UNAUTHORIZED、SEARCH_RATE_LIMITED、ESSAY_NOT_ENOUGH_SOURCES"
+            "（可用页面少于三篇）、ESSAY_NO_CITATIONS（没有有效引用）。模型错误沿用 MODEL_*。"
+        )
+    )
     retryable: bool
     created_at: str
     updated_at: str
@@ -175,10 +191,34 @@ class ReadImagesJobResult(BaseModel):
     result: ReadImagesResult
 
 
+class EssayReference(BaseModel):
+    n: int = Field(ge=1)
+    title: str
+    url: str
+    site: str
+    author: str | None = None
+    published_at: str | None = None
+    accessed_at: str
+
+
+class EssayResult(BaseModel):
+    kind: Literal["essay"]
+    title: str
+    markdown: str = Field(description="正文按首次引用顺序使用 [n]，不含文末参考文献。")
+    references: list[EssayReference] = Field(min_length=1)
+
+
+class EssayJobResult(BaseModel):
+    job_id: str
+    status: Literal["succeeded"]
+    kind: Literal["essay"]
+    result: EssayResult
+
+
 class JobResultResponse(
     RootModel[
         Annotated[
-            Union[SummaryJobResult, CollectJobResult, ReadImagesJobResult],
+            Union[SummaryJobResult, CollectJobResult, ReadImagesJobResult, EssayJobResult],
             Field(discriminator="kind"),
         ]
     ]

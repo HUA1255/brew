@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 _REQUIRED = ("BREW_API_TOKEN", "BREW_DATA_DIR", "BREW_OPENCODE_API_KEY")
@@ -57,6 +57,12 @@ class Settings:
     x_min_interval: float = 6.0
     x_api_base: str = "https://api.fxtwitter.com"
     x_api_host: str | None = None
+    search_provider: str = "tavily"
+    search_api_key: str = field(default="", repr=False)
+
+    @property
+    def search_configured(self) -> bool:
+        return self.search_provider == "tavily" and bool(self.search_api_key.strip())
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -109,6 +115,8 @@ class Settings:
             log_dir=log_dir,
             x_min_interval=float(get("BREW_X_MIN_INTERVAL") or "6"),
             x_api_base=get("BREW_X_API_BASE") or "https://api.fxtwitter.com",
+            search_provider=(get("BREW_SEARCH_PROVIDER") or "tavily").strip().lower(),
+            search_api_key=(get("BREW_SEARCH_API_KEY") or "").strip(),
             x_api_host=get("BREW_X_API_HOST") or None,
             wechat_min_interval=float(get("BREW_WECHAT_MIN_INTERVAL") or "6"),
         )

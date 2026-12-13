@@ -33,6 +33,8 @@ def create_app(
     session_id: str | None = None,
     fetcher=None,
     link_transport=None,
+    search_transport=None,
+    page_transport=None,
     clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     """Build the app.
@@ -56,6 +58,8 @@ def create_app(
             store,
             settings,
             llm_transport=llm_transport,
+            search_transport=search_transport,
+            page_transport=page_transport,
             session_id=resolved_session_id,
             file_store=file_store,
             fetcher=app.state.fetcher,

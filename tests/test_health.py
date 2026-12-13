@@ -44,6 +44,7 @@ def test_health_reports_service_and_model_status(start, fake_model):
 
     assert response.status_code == 200
     body = response.json()
+    assert body["search"] == {"configured": False, "provider": "tavily"}
     assert body["online"] is True
     assert body["ready"] is True
     assert body["version"] == VERSION

@@ -4,7 +4,7 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 
 ## 接口一览
 
-- `GET /v1/health`：服务就绪、模型可达性、队列。
+- `GET /v1/health`：服务就绪、模型可达性、搜索配置、队列。
 - `POST /v1/jobs`：提交任务，返回 `201` 和任务对象。
 - `GET /v1/jobs`：列表，支持 `status`、`kind`、`limit`、`offset`。
 - `GET /v1/jobs/{id}`：任务状态（`queued` / `running` / `succeeded` / `failed` / `cancelled`）。
@@ -18,7 +18,52 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 - `DELETE /v1/jobs/{id}/files/{file_id}`：删除一个已采集的文件。
 - `PUT /v1/xiaohongshu/cookies`：手动上传小红书 cookie（请求体 `{"cookie": "..."}`），只写不读，返回 `204`。
 
-摘要请求：
+### 联网写作（essay）
+
+向 `POST /v1/jobs` 提交 `{"kind":"essay"}` 可自动选题。可选的 `prompt` 最多 200 字，`avoid_titles` 最多 100 个标题。例如：
+
+```json
+{"kind":"essay","prompt":"关于海洋","avoid_titles":["海底的湖泊"]}
+```
+
+轮询任务，依次可见 `plan`、`search`、`fetch`、`write`。成功后读取 `GET /v1/jobs/{id}/result`。以下为示意格式，使用保留示例域名。
+
+```json
+{
+  "job_id": "example",
+  "status": "succeeded",
+  "kind": "essay",
+  "result": {
+    "kind": "essay",
+    "title": "海冰下的世界",
+    "markdown": "海冰下也有藻类生长。[1]",
+    "references": [
+      {"n": 1, "title": "冰下观测", "url": "https://example.org/ice", "site": "示例站",
+       "author": null, "published_at": null, "accessed_at": "2026-12-14T00:00:00+00:00"}
+    ]
+  }
+}
+```
+
+每次使用 3–5 条检索词，每条取前五个链接。搜索服务收到检索词，文本模型收到提示词、旧标题和网页摘录，请避免提交敏感信息。仅处理公网 HTTP(S) 的 HTML，最多跟随五次重定向，每跳重新核验域名解析。每页限 20 秒和 5 MiB，截取约 6000 字。跳过无法抓取的网页，按最终地址去重。至少需要三个可用网页，文章可只引用其中一部分。
+
+`references` 只保留正文实际引用的网页，按首次出现从 1 编号。站名缺失时用域名。程序核对抓取记录和编号，仍应打开链接核实事实与论述。任务完成后可用 `DELETE /v1/jobs/{id}` 清理。
+
+`GET /v1/health` 另有 `search` 字段，如 `{"configured":true,"provider":"tavily"}`。只检查本地配置，不调用搜索服务。任务失败时查看任务的 `error_code` 和 `retryable`。
+
+| 错误码 | 原因 | 可重试 |
+|---|---|---|
+| `SEARCH_NOT_CONFIGURED` | 搜索密钥缺失或服务商不支持 | 否 |
+| `SEARCH_UNAUTHORIZED` | 搜索凭证无效 | 是，先修正凭证 |
+| `SEARCH_RATE_LIMITED` | 限流或配额用尽 | 是，等额度恢复 |
+| `SEARCH_UNREACHABLE` | 请求失败或响应无效 | 是 |
+| `ESSAY_NOT_ENOUGH_SOURCES` | 可用网页少于三个 | 是 |
+| `ESSAY_NO_CITATIONS` | 正文没有有效引用 | 是 |
+
+选题和写作阶段沿用 `MODEL_*` 错误。标题与旧标题相同时自动重写一次，仍重复则报 `MODEL_BAD_RESPONSE`。
+
+### 摘要请求
+
 
 ```json
 {

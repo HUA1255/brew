@@ -127,12 +127,14 @@ def test_job_result_is_discriminated_by_kind():
             "summary": "#/components/schemas/SummaryJobResult",
             "collect": "#/components/schemas/CollectJobResult",
             "read_images": "#/components/schemas/ReadImagesJobResult",
+            "essay": "#/components/schemas/EssayJobResult",
         },
     }
     assert [branch["$ref"] for branch in response["oneOf"]] == [
         "#/components/schemas/SummaryJobResult",
         "#/components/schemas/CollectJobResult",
         "#/components/schemas/ReadImagesJobResult",
+        "#/components/schemas/EssayJobResult",
     ]
 
 

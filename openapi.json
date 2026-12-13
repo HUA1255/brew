@@ -200,6 +200,155 @@
         "title": "CookieUploadRequest",
         "type": "object"
       },
+      "EssayJobRequest": {
+        "additionalProperties": false,
+        "description": "检索并抓取网页后撰写带数字引用的中文短文。",
+        "properties": {
+          "avoid_titles": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Avoid Titles",
+            "type": "array"
+          },
+          "kind": {
+            "const": "essay",
+            "title": "Kind",
+            "type": "string"
+          },
+          "prompt": {
+            "default": "",
+            "maxLength": 200,
+            "title": "Prompt",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "EssayJobRequest",
+        "type": "object"
+      },
+      "EssayJobResult": {
+        "properties": {
+          "job_id": {
+            "title": "Job Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "essay",
+            "title": "Kind",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/EssayResult"
+          },
+          "status": {
+            "const": "succeeded",
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id",
+          "status",
+          "kind",
+          "result"
+        ],
+        "title": "EssayJobResult",
+        "type": "object"
+      },
+      "EssayReference": {
+        "properties": {
+          "accessed_at": {
+            "title": "Accessed At",
+            "type": "string"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "n": {
+            "minimum": 1.0,
+            "title": "N",
+            "type": "integer"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "site": {
+            "title": "Site",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "n",
+          "title",
+          "url",
+          "site",
+          "accessed_at"
+        ],
+        "title": "EssayReference",
+        "type": "object"
+      },
+      "EssayResult": {
+        "properties": {
+          "kind": {
+            "const": "essay",
+            "title": "Kind",
+            "type": "string"
+          },
+          "markdown": {
+            "description": "正文按首次引用顺序使用 [n]，不含文末参考文献。",
+            "title": "Markdown",
+            "type": "string"
+          },
+          "references": {
+            "items": {
+              "$ref": "#/components/schemas/EssayReference"
+            },
+            "minItems": 1,
+            "title": "References",
+            "type": "array"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "title",
+          "markdown",
+          "references"
+        ],
+        "title": "EssayResult",
+        "type": "object"
+      },
       "FileListResponse": {
         "properties": {
           "items": {
@@ -318,6 +467,9 @@
             "title": "Ready",
             "type": "boolean"
           },
+          "search": {
+            "$ref": "#/components/schemas/SearchHealth"
+          },
           "version": {
             "title": "Version",
             "type": "string"
@@ -331,6 +483,7 @@
           "ready",
           "version",
           "commit",
+          "search",
           "model",
           "queue",
           "xiaohongshu"
@@ -396,6 +549,7 @@
                 "type": "null"
               }
             ],
+            "description": "essay 不可重试：SEARCH_NOT_CONFIGURED。可重试：SEARCH_UNREACHABLE、SEARCH_UNAUTHORIZED、SEARCH_RATE_LIMITED、ESSAY_NOT_ENOUGH_SOURCES（可用页面少于三篇）、ESSAY_NO_CITATIONS（没有有效引用）。模型错误沿用 MODEL_*。",
             "title": "Error Code"
           },
           "id": {
@@ -455,6 +609,7 @@
         "discriminator": {
           "mapping": {
             "collect": "#/components/schemas/CollectJobResult",
+            "essay": "#/components/schemas/EssayJobResult",
             "read_images": "#/components/schemas/ReadImagesJobResult",
             "summary": "#/components/schemas/SummaryJobResult"
           },
@@ -469,6 +624,9 @@
           },
           {
             "$ref": "#/components/schemas/ReadImagesJobResult"
+          },
+          {
+            "$ref": "#/components/schemas/EssayJobResult"
           }
         ],
         "title": "JobResultResponse"
@@ -793,6 +951,24 @@
           "platform"
         ],
         "title": "ResolveResponse",
+        "type": "object"
+      },
+      "SearchHealth": {
+        "properties": {
+          "configured": {
+            "title": "Configured",
+            "type": "boolean"
+          },
+          "provider": {
+            "title": "Provider",
+            "type": "string"
+          }
+        },
+        "required": [
+          "configured",
+          "provider"
+        ],
+        "title": "SearchHealth",
         "type": "object"
       },
       "SummaryJobRequest": {
@@ -1598,6 +1774,7 @@
                 "discriminator": {
                   "mapping": {
                     "collect": "#/components/schemas/CollectJobRequest",
+                    "essay": "#/components/schemas/EssayJobRequest",
                     "read_images": "#/components/schemas/ReadImagesJobRequest",
                     "summary": "#/components/schemas/SummaryJobRequest"
                   },
@@ -1612,6 +1789,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/ReadImagesJobRequest"
+                  },
+                  {
+                    "$ref": "#/components/schemas/EssayJobRequest"
                   }
                 ],
                 "title": "Payload"

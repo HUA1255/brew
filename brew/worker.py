@@ -8,6 +8,7 @@ import queue
 import threading
 from pathlib import Path
 
+from brew import essay
 from brew.collect import collect_note
 from brew.config import Settings
 from brew.errors import ApiError
@@ -45,6 +46,7 @@ READ_STAGE = "read"
 # (checked against jobs.JOB_KINDS by the tests) means a new kind needs one
 # entry instead of another if/elif arm.
 JOB_KIND_HANDLERS = {
+    "essay": "_process_essay",
     "summary": "_process_summary",
     "collect": "_process_collect",
     "read_images": "_process_read_images",
@@ -63,6 +65,8 @@ class Worker:
         settings: Settings,
         *,
         llm_transport=None,
+        search_transport=None,
+        page_transport=None,
         session_id: str | None = None,
         file_store: FileStore | None = None,
         fetcher=None,
@@ -74,6 +78,8 @@ class Worker:
         self._store = store
         self._settings = settings
         self._llm_transport = llm_transport
+        self._search_transport = search_transport
+        self._page_transport = page_transport
         self._session_id = session_id
         self._file_store = file_store
         self._fetcher = fetcher
@@ -193,6 +199,29 @@ class Worker:
         finally:
             with self._lock:
                 self._current_job_id = None
+
+    def _process_essay(self, job) -> None:
+        self._execute(job, initial_stage="plan", initial_progress=0.1, run=self._run_essay)
+
+    async def _run_essay(self, job) -> dict:
+        def advance(stage, progress):
+            if not self._job_is_running(job.id):
+                raise ApiError(409, "任务已取消", "TASK_CANCELLED", stage)
+            self._store.advance(job.id, stage, progress)
+
+        async with LLMClient(
+            self._settings.opencode_base,
+            self._settings.opencode_api_key,
+            self._settings.summary_model,
+            transport=self._llm_transport,
+            timeout=self._settings.http_timeout,
+            session_id=self._session_id,
+        ) as client:
+            return await essay.generate(
+                job.request, client, self._settings, advance,
+                search_transport=self._search_transport,
+                page_transport=self._page_transport,
+            )
 
     def _process_summary(self, job) -> None:
         explicit_type = job.request.get("type")

@@ -27,6 +27,9 @@ SUPPORTED_KINDS = JOB_KINDS
 
 NON_RETRYABLE_ERROR_CODES = frozenset(
     {
+        "X_DELETED",
+        "X_PROTECTED",
+        "X_SUSPENDED",
         "WECHAT_DELETED",
         "WECHAT_BLOCKED",
         "INVALID_URL",

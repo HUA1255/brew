@@ -101,7 +101,7 @@ def reset_staging(path: Path) -> None:
     shutil.rmtree(path, ignore_errors=True)
 
 
-async def _download(fetcher: Fetcher, entry: MediaEntry) -> Downloaded:
+async def _download(fetcher: Fetcher | GraphicLinks, entry: MediaEntry) -> Downloaded:
     started = time.monotonic()
     try:
         payload, content_type = await fetcher.fetch_bytes(entry.url)
@@ -126,7 +126,7 @@ async def _download(fetcher: Fetcher, entry: MediaEntry) -> Downloaded:
 
 
 async def _download_all(
-    fetcher: Fetcher, entries: list[MediaEntry]
+    fetcher: Fetcher | GraphicLinks, entries: list[MediaEntry]
 ) -> list[Downloaded]:
     semaphore = asyncio.Semaphore(DOWNLOAD_CONCURRENCY)
 

@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
 
-from brew.api.schemas import NoteCounts, NoteMetadata, WechatArticle
+from brew.api.schemas import NoteCounts, NoteMetadata, WechatArticle, XPost
 from brew.xhs.client import PageRateLimiter, resolve_note
 
 router = APIRouter()
@@ -23,8 +23,10 @@ class ResolveResponse(NoteMetadata):
     platform: Literal["xiaohongshu"]
 
 
-@router.post("/resolve", response_model=ResolveResponse | WechatArticle)
-async def resolve(payload: ResolveRequest, request: Request) -> ResolveResponse | WechatArticle:
+@router.post("/resolve", response_model=ResolveResponse | WechatArticle | XPost)
+async def resolve(
+    payload: ResolveRequest, request: Request
+) -> ResolveResponse | WechatArticle | XPost:
     graphic = await request.app.state.links.resolve(payload.url)
     if graphic is not None:
         return graphic

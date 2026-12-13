@@ -162,6 +162,9 @@ def test_collect_result_schema():
     wechat = _component(schema, variants[1]["$ref"])
     assert wechat["properties"]["platform"]["const"] == "wechat"
     assert {"account", "images", "text", "files"} <= set(wechat["required"])
+    post = _component(schema, variants[2]["$ref"])
+    assert post["properties"]["platform"]["const"] == "x"
+    assert {"images", "text", "files", "video_url", "quote"} <= set(post["required"])
     fields = {
         "note_id",
         "canonical_url",

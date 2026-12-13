@@ -12,7 +12,7 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 - `POST /v1/jobs/{id}/cancel`：取消排队中或运行中的任务，返回 `200` 和 `cancelled` 任务；其他状态返回 `409`。
 - `POST /v1/jobs/{id}/retry`：重试失败且 `retryable=true` 的任务，复用同一任务 id，返回 `200` 和 `queued` 任务；其他状态返回 `409`。
 - `DELETE /v1/jobs/{id}`：删除已结束的任务，返回 `204`；活动任务返回 `409`。
-- `POST /v1/resolve`：同步解析小红书或公众号链接，返回对应平台的元数据和内容。
+- `POST /v1/resolve`：同步解析小红书、公众号或 X 链接，返回对应平台的元数据和内容。
 - `GET /v1/jobs/{id}/files`：列出采集任务下载到的文件。
 - `GET /v1/jobs/{id}/files/{file_id}/content`：下载文件内容。
 - `DELETE /v1/jobs/{id}/files/{file_id}`：删除一个已采集的文件。
@@ -127,6 +127,26 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 用同一链接提交 `{"kind":"collect","url":"..."}`，结果额外包含按顺序命名的 `files`，可把任务 ID 作为 `read_images` 的 `source_job_id`。
 
 两个入口共享 `BREW_WECHAT_MIN_INTERVAL`（默认 6 秒）。主页和合集返回 400 `UNSUPPORTED_URL`，删除返回 404 `WECHAT_DELETED`，屏蔽返回 403 `WECHAT_BLOCKED`，均不可重试。验证页返回 503 `WECHAT_VERIFICATION`，正文缺失返回 502 `WECHAT_PARSE_FAILED`，可稍后手动重试。
+
+### X 普通帖子和长文
+
+`POST /v1/resolve` 传 `{"url":"https://x.com/example/status/123"}`，也支持 `twitter.com` 和 `mobile.twitter.com` 上的单条帖子。返回以下字段。
+
+- `platform=x`，`kind` 为普通帖 `post` 或长文 `article`。有视频或 GIF 时，只有视频为 `video`，同时有配图为 `mixed`。
+- `canonical_url`、显示名 `author`、用户名 `username`、发布时间 `published_at` 和 `counts`（点赞 `liked`、转发 `shared`、回复 `commented`、浏览 `views`，缺失值为 null）。
+- `title` 为长文标题，普通帖为空。`text` 为帖子文字或带标题的 Markdown 长文，引用帖子单列为 `quote`（`author`、`username`、`text`），无引用时为空。
+- `images` 按原文顺序列出图片。提交 `collect` 后结果另有 `files`，供 `read_images` 使用。`video_url` 为最高码率 MP4 直链或 null。Brew 不下载视频。
+
+默认把用户名和帖子 ID 发给第三方 FxTwitter。可把 `BREW_X_API_BASE` 设为自建 FxEmbed 根地址，并设置 `BREW_X_API_HOST=fxtwitter.com`，或在实例中注册自己的域名。Host 只对主接口生效。主接口网络故障、5xx 或格式异常时，普通帖用帖子 ID 请求一次 X 官方嵌入接口。两条路径共享 `BREW_X_MIN_INTERVAL`（默认 6 秒），与公众号和小红书分别限速。
+
+| HTTP | 错误码 | 含义 | 可重试 |
+|---|---|---|---|
+| 400 | `UNSUPPORTED_URL` | 主页、列表或搜索链接 | 否 |
+| 404 | `X_DELETED` | 已删除或不存在 | 否 |
+| 403 | `X_PROTECTED` / `X_SUSPENDED` | 受保护或账号停用 | 否 |
+| 429 | `X_RATE_LIMITED` | 限流 | 是 |
+| 502 | `X_ARTICLE_UNAVAILABLE` | 无法取得完整长文 | 是 |
+| 502 | `X_UNAVAILABLE` | 两个接口均不可用 | 是 |
 
 ### 解析小红书链接
 

@@ -7,7 +7,7 @@
 
 **自己部署的内容节点。**
 
-小红书链接、公众号文章、图片、转写稿和正文进去，出来的是笔记元数据、无水印原图、图上文字和按类型整理好的摘要。<br>
+小红书链接、公众号文章、X 帖子、图片、转写稿和正文进去，出来的是笔记元数据、无水印原图、图上文字和按类型整理好的摘要。<br>
 只返回结构化 JSON，抓取和模型调用都由你自己的机器发起，不需要 GPU。
 
 <p><a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="license"></a> <img src="https://img.shields.io/badge/stack-FastAPI_·_SQLite-0b84fe?style=flat-square" alt="stack"> <img src="https://img.shields.io/badge/version-1.0.0-blue?style=flat-square" alt="version"> <img src="https://img.shields.io/badge/platform-Windows_·_no_GPU-555?style=flat-square" alt="platform"></p>
@@ -18,13 +18,13 @@
 
 ---
 
-> **免责声明**：Brew 只用于个人学习和整理自己收藏的内容。抓取小红书、公众号页面时请遵守平台的用户协议和 robots 规则，控制请求频率（默认每次页面请求至少间隔 6 秒），不要用于批量采集、转载或商业用途。由此产生的后果由使用者自负。
+> **免责声明**：Brew 只用于个人学习和整理自己收藏的内容。抓取小红书、公众号和 X 内容时请遵守平台的用户协议和 robots 规则，控制请求频率（默认每次页面请求至少间隔 6 秒），不要用于批量采集、转载或商业用途。X 链接默认交给第三方 FxTwitter 解析，普通帖子可能回退到 X 官方嵌入接口。由此产生的后果由使用者自负。
 
 ## 为什么选 Brew
 
 | | |
 | --- | --- |
-| 🔗 **链接直接解析** | 粘贴 App 里分享的 `xhslink` 短链、`xiaohongshu.com` 或 `rednote.com` 长链，同步返回笔记类型、标题、作者、话题、互动数和视频地址。公众号单篇文章返回 Markdown 正文和有序配图，采集后可直接读图 |
+| 🔗 **链接直接解析** | 粘贴 App 里分享的 `xhslink` 短链、`xiaohongshu.com` 或 `rednote.com` 长链，同步返回笔记类型、标题、作者、话题、互动数和视频地址。公众号单篇文章返回 Markdown 正文和有序配图，采集后可直接读图。X 支持普通帖子和长文，带视频或 GIF 时返回 MP4 直链 |
 | 🖼️ **原图采集** | 下载无水印原图，实况图连同短视频一起下载；文件留在服务端，凭同一个 token 下载，30 天后自动清理 |
 | 👀 **读图** | 云端视觉模型逐张读出图上的文字并概述内容；HEIC、AVIF 和超大图先转成 JPEG；单张失败不拖累其余图片 |
 | 📝 **按类型摘要** | 会议、口述灵感、课程讲座、视频、图文各有一套提示词；不指定类型时先让模型判断，判断不出按会议整理并注明 |
@@ -303,7 +303,7 @@ POST /v1/jobs {kind: summary, materials: [转写稿 / 正文 / 图上文字]}
 
 **② 抓取通过注入的 fetcher 完成**
 
-公众号请求通过可注入的 httpx 传输层发出，小红书通过应用工厂注入的 fetcher 抓取：生产用 `curl_cffi`，测试用本地样例页面。任何导入或测试路径都不会真的访问小红书，所以全部测试都能离线跑。
+公众号和 X 请求通过可注入的 httpx 传输层发出，小红书通过应用工厂注入的 fetcher 抓取：生产用 `curl_cffi`，测试用本地样例页面。任何导入或测试路径都不会真的访问小红书，所以全部测试都能离线跑。
 
 **③ 部分失败不拖累整体**
 
@@ -340,7 +340,7 @@ openapi.json    接口契约快照
 
 ## 已知限制
 
-- **平台**：支持公众号文章和小红书（含 rednote.com）。只处理单条笔记，主页、合集、搜索链接直接拒绝。
+- **平台**：支持公众号文章、X 帖子和小红书（含 rednote.com）。只处理单条链接，主页、合集、搜索链接直接拒绝。
 - **依赖非公开页面**：解析依赖小红书网页里的页面状态，平台改版可能导致失效；登录墙和安全验证页只尝试一轮游客 cookie，仍被拦就报 `VIDEO_LOGIN_REQUIRED`，需要手动上传 cookie。
 - **视频**：只返回视频直链，不下载、不转写。直链的有效期还没完整测过（已知 1 小时 19 分钟内有效）。
 - **评论**：不取评论。
@@ -374,6 +374,9 @@ openapi.json    接口契约快照
 | `BREW_OPENCODE_API_KEY` | opencode go 的 API key |
 | `BREW_SUMMARY_MODEL` / `BREW_VISION_MODEL` | 摘要模型 / 读图模型，默认 `deepseek-v4.1-flash` / `qwen-vl-max` |
 | `BREW_RETENTION_DAYS` | 采集文件保留天数，默认 30 |
+| `BREW_X_MIN_INTERVAL` | X 接口请求的最小间隔（秒），默认 6 |
+| `BREW_X_API_BASE` | FxTwitter 接口根地址，默认 `https://api.fxtwitter.com` |
+| `BREW_X_API_HOST` | 自建实例可指定 Host，请参阅 [API 文档](docs/api.md) |
 | `BREW_WECHAT_MIN_INTERVAL` | 公众号页面请求的最小间隔（秒），默认 6 |
 | `BREW_XHS_MIN_INTERVAL` | 小红书页面请求的最小间隔（秒），默认 6 |
 
@@ -384,7 +387,7 @@ openapi.json    接口契约快照
 | 接口 | 用途 |
 | --- | --- |
 | `GET /v1/health` | 服务状态、模型可达性、队列长度、cookie 来源 |
-| `POST /v1/resolve` | 同步解析小红书或公众号链接 |
+| `POST /v1/resolve` | 同步解析小红书、公众号或 X 链接 |
 | `POST /v1/jobs` | 提交 `summary` / `collect` / `read_images` 任务 |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | 任务列表 / 任务状态 |
 | `GET /v1/jobs/{id}/result` | 成功后的结果 |

@@ -42,3 +42,28 @@ class WechatArticle(BaseModel):
     text: str
     images: list[str]
     video_url: None = None
+
+
+class XQuote(BaseModel):
+    author: str
+    username: str
+    text: str
+
+
+class XCounts(BaseModel):
+    liked: int | None
+    shared: int | None
+    commented: int | None
+    views: int | None
+
+
+class XPost(XQuote):
+    platform: Literal["x"] = "x"
+    kind: Literal["post", "article", "video", "mixed"]
+    canonical_url: str
+    title: str | None
+    published_at: str | None
+    images: list[str]
+    video_url: str | None
+    quote: XQuote | None
+    counts: XCounts

@@ -10,7 +10,7 @@ from fastapi import APIRouter, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator
 
 from brew.api.files import FileMetadata
-from brew.api.schemas import NoteMetadata
+from brew.api.schemas import NoteMetadata, WechatArticle, XPost
 from brew.errors import ApiError
 from brew.jobs import SUPPORTED_KINDS, TERMINAL_STATUSES
 from brew.store import JobStore
@@ -129,6 +129,14 @@ class CollectResult(NoteMetadata):
     files: list[FileMetadata]
 
 
+class WechatResult(WechatArticle):
+    files: list[FileMetadata]
+
+
+class XResult(XPost):
+    files: list[FileMetadata]
+
+
 class ReadImage(BaseModel):
     file_id: str
     filename: str
@@ -157,7 +165,7 @@ class CollectJobResult(BaseModel):
     job_id: str
     status: Literal["succeeded"]
     kind: Literal["collect"]
-    result: CollectResult
+    result: CollectResult | WechatResult | XResult
 
 
 class ReadImagesJobResult(BaseModel):

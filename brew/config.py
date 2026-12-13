@@ -53,6 +53,10 @@ class Settings:
     port: int
     commit: str | None
     log_dir: Path | None = None
+    wechat_min_interval: float = 6.0
+    x_min_interval: float = 6.0
+    x_api_base: str = "https://api.fxtwitter.com"
+    x_api_host: str | None = None
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -103,6 +107,10 @@ class Settings:
             port=int(get("BREW_PORT") or "17498"),
             commit=commit or None,
             log_dir=log_dir,
+            x_min_interval=float(get("BREW_X_MIN_INTERVAL") or "6"),
+            x_api_base=get("BREW_X_API_BASE") or "https://api.fxtwitter.com",
+            x_api_host=get("BREW_X_API_HOST") or None,
+            wechat_min_interval=float(get("BREW_WECHAT_MIN_INTERVAL") or "6"),
         )
 
     @classmethod

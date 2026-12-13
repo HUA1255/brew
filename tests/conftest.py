@@ -58,6 +58,7 @@ def start(settings: Settings, fake_model: FakeModel, fake_fetcher: FakeFetcher):
         *,
         transport=_UNSET,
         fetcher=_UNSET,
+        link_transport=None,
         raise_server_exceptions: bool = True,
         app_settings: Settings | None = None,
         clock=None,
@@ -71,6 +72,7 @@ def start(settings: Settings, fake_model: FakeModel, fake_fetcher: FakeFetcher):
             resolved_settings,
             llm_transport=resolved_transport,
             fetcher=resolved_fetcher,
+            link_transport=link_transport,
             clock=clock,
         )
         with TestClient(

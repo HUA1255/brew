@@ -65,7 +65,18 @@
             "type": "string"
           },
           "result": {
-            "$ref": "#/components/schemas/CollectResult"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectResult"
+              },
+              {
+                "$ref": "#/components/schemas/WechatResult"
+              },
+              {
+                "$ref": "#/components/schemas/XResult"
+              }
+            ],
+            "title": "Result"
           },
           "status": {
             "const": "succeeded",
@@ -966,6 +977,461 @@
         "title": "VisionModelHealth",
         "type": "object"
       },
+      "WechatArticle": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "canonical_url": {
+            "title": "Canonical Url",
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "kind": {
+            "const": "article",
+            "default": "article",
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "const": "wechat",
+            "default": "wechat",
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "video_url": {
+            "title": "Video Url",
+            "type": "null"
+          }
+        },
+        "required": [
+          "canonical_url",
+          "title",
+          "account",
+          "author",
+          "published_at",
+          "text",
+          "images"
+        ],
+        "title": "WechatArticle",
+        "type": "object"
+      },
+      "WechatResult": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "canonical_url": {
+            "title": "Canonical Url",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileMetadata"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "kind": {
+            "const": "article",
+            "default": "article",
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "const": "wechat",
+            "default": "wechat",
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "video_url": {
+            "title": "Video Url",
+            "type": "null"
+          }
+        },
+        "required": [
+          "canonical_url",
+          "title",
+          "account",
+          "author",
+          "published_at",
+          "text",
+          "images",
+          "files"
+        ],
+        "title": "WechatResult",
+        "type": "object"
+      },
+      "XCounts": {
+        "properties": {
+          "commented": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Commented"
+          },
+          "liked": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Liked"
+          },
+          "shared": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shared"
+          },
+          "views": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Views"
+          }
+        },
+        "required": [
+          "liked",
+          "shared",
+          "commented",
+          "views"
+        ],
+        "title": "XCounts",
+        "type": "object"
+      },
+      "XPost": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "canonical_url": {
+            "title": "Canonical Url",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/XCounts"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "post",
+              "article",
+              "video",
+              "mixed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "const": "x",
+            "default": "x",
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XQuote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "video_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Url"
+          }
+        },
+        "required": [
+          "author",
+          "username",
+          "text",
+          "kind",
+          "canonical_url",
+          "title",
+          "published_at",
+          "images",
+          "video_url",
+          "quote",
+          "counts"
+        ],
+        "title": "XPost",
+        "type": "object"
+      },
+      "XQuote": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          }
+        },
+        "required": [
+          "author",
+          "username",
+          "text"
+        ],
+        "title": "XQuote",
+        "type": "object"
+      },
+      "XResult": {
+        "properties": {
+          "author": {
+            "title": "Author",
+            "type": "string"
+          },
+          "canonical_url": {
+            "title": "Canonical Url",
+            "type": "string"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/XCounts"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileMetadata"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "post",
+              "article",
+              "video",
+              "mixed"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "const": "x",
+            "default": "x",
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/XQuote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "username": {
+            "title": "Username",
+            "type": "string"
+          },
+          "video_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Video Url"
+          }
+        },
+        "required": [
+          "author",
+          "username",
+          "text",
+          "kind",
+          "canonical_url",
+          "title",
+          "published_at",
+          "images",
+          "video_url",
+          "quote",
+          "counts",
+          "files"
+        ],
+        "title": "XResult",
+        "type": "object"
+      },
       "XiaohongshuHealth": {
         "properties": {
           "cookie": {
@@ -1581,7 +2047,18 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResolveResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ResolveResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WechatArticle"
+                    },
+                    {
+                      "$ref": "#/components/schemas/XPost"
+                    }
+                  ],
+                  "title": "Response Resolve V1 Resolve Post"
                 }
               }
             },

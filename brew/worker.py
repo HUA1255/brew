@@ -67,6 +67,7 @@ class Worker:
         file_store: FileStore | None = None,
         fetcher=None,
         limiter=None,
+        links=None,
         cookie_store=None,
         clock=None,
     ):
@@ -77,6 +78,7 @@ class Worker:
         self._file_store = file_store
         self._fetcher = fetcher
         self._limiter = limiter
+        self._links = links
         self._cookie_store = cookie_store
         self._clock = clock or utc_now_datetime
         self._queue: queue.Queue[str | None] = queue.Queue()
@@ -275,6 +277,7 @@ class Worker:
             self._fetcher,
             self._limiter,
             job.request["url"],
+            links=self._links,
             job_id=job.id,
             data_dir=self._settings.data_dir,
             file_store=self._file_store,

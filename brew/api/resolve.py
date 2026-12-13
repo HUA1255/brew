@@ -1,4 +1,4 @@
-"""``POST /v1/resolve``: expand a Xiaohongshu link and return note metadata."""
+"""``POST /v1/resolve``: expand a supported link and return note metadata."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict
 
-from brew.api.schemas import NoteCounts, NoteMetadata
+from brew.api.schemas import NoteCounts, NoteMetadata, WechatArticle, XPost
 from brew.xhs.client import PageRateLimiter, resolve_note
 
 router = APIRouter()
@@ -23,8 +23,13 @@ class ResolveResponse(NoteMetadata):
     platform: Literal["xiaohongshu"]
 
 
-@router.post("/resolve", response_model=ResolveResponse)
-async def resolve(payload: ResolveRequest, request: Request) -> ResolveResponse:
+@router.post("/resolve", response_model=ResolveResponse | WechatArticle | XPost)
+async def resolve(
+    payload: ResolveRequest, request: Request
+) -> ResolveResponse | WechatArticle | XPost:
+    graphic = await request.app.state.links.resolve(payload.url)
+    if graphic is not None:
+        return graphic
     limiter: PageRateLimiter = request.app.state.xhs_limiter
     canonical_url, note = await resolve_note(
         request.app.state.fetcher,

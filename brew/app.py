@@ -17,6 +17,7 @@ from brew.auth import BearerAuthMiddleware
 from brew.config import Settings
 from brew.errors import register_exception_handlers
 from brew.http import Utf8JSONResponse
+from brew.links import GraphicLinks
 from brew.jobs import utc_now_datetime
 from brew.retention import cleanup_once, retention_loop
 from brew.store import FileStore, JobStore
@@ -31,6 +32,7 @@ def create_app(
     llm_transport=None,
     session_id: str | None = None,
     fetcher=None,
+    link_transport=None,
     clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     """Build the app.
@@ -57,6 +59,7 @@ def create_app(
             session_id=resolved_session_id,
             file_store=file_store,
             fetcher=app.state.fetcher,
+            links=app.state.links,
             limiter=app.state.xhs_limiter,
             cookie_store=app.state.cookie_store,
             clock=resolved_clock,
@@ -98,6 +101,7 @@ def create_app(
         lifespan=lifespan,
     )
     app.state.settings = settings
+    app.state.links = GraphicLinks(settings, link_transport)
     app.state.llm_transport = llm_transport
     app.state.llm_session_id = resolved_session_id
     app.state.fetcher = fetcher

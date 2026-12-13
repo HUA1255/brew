@@ -24,6 +24,7 @@
 
 | | |
 | --- | --- |
+| 📚 **联网写作** | 提交 `{"kind":"essay"}`，按可选提示词检索、抓取网页并生成中文短文，附按首次引用顺序排列的来源。需配置搜索密钥，见[接口说明](docs/api.md#联网写作essay) |
 | 🔗 **链接直接解析** | 粘贴 App 里分享的 `xhslink` 短链、`xiaohongshu.com` 或 `rednote.com` 长链，同步返回笔记类型、标题、作者、话题、互动数和视频地址。公众号单篇文章返回 Markdown 正文和有序配图，采集后可直接读图。X 支持普通帖子和长文，带视频或 GIF 时返回 MP4 直链 |
 | 🖼️ **原图采集** | 下载无水印原图，实况图连同短视频一起下载；文件留在服务端，凭同一个 token 下载，30 天后自动清理 |
 | 👀 **读图** | 云端视觉模型逐张读出图上的文字并概述内容；HEIC、AVIF 和超大图先转成 JPEG；单张失败不拖累其余图片 |
@@ -299,7 +300,7 @@ POST /v1/jobs {kind: summary, materials: [转写稿 / 正文 / 图上文字]}
 
 **① 所有能力共用一个任务资源**
 
-对外只有 `/v1/jobs`（用 `kind` 区分 `summary` / `collect` / `read_images`），状态只有五个：`queued / running / succeeded / failed / cancelled`。细节放在 `stage`、`error_code`、`retryable` 里，错误格式统一为 `{detail, error_code, stage}`。这套形式和 BeeBox 一样，调用方只需要一套轮询逻辑。
+对外只有 `/v1/jobs`（用 `kind` 区分 `summary` / `collect` / `read_images` / `essay`），状态只有五个：`queued / running / succeeded / failed / cancelled`。细节放在 `stage`、`error_code`、`retryable` 里，错误格式统一为 `{detail, error_code, stage}`。这套形式和 BeeBox 一样，调用方只需要一套轮询逻辑。
 
 **② 抓取通过注入的 fetcher 完成**
 
@@ -372,6 +373,8 @@ openapi.json    接口契约快照
 | `BREW_API_TOKEN` | 所有接口的 Bearer token；安装时自动生成 |
 | `BREW_DATA_DIR` | 数据目录：数据库和采集的文件 |
 | `BREW_OPENCODE_API_KEY` | opencode go 的 API key |
+| `BREW_SEARCH_PROVIDER` | 默认且目前只支持 `tavily`，见[搜索选型](docs/adr/0001-essay-search.md) |
+| `BREW_SEARCH_API_KEY` | Tavily 搜索密钥，仅 `essay` 需要。未配置时其他任务照常使用 |
 | `BREW_SUMMARY_MODEL` / `BREW_VISION_MODEL` | 摘要模型 / 读图模型，默认 `deepseek-v4.1-flash` / `qwen-vl-max` |
 | `BREW_RETENTION_DAYS` | 采集文件保留天数，默认 30 |
 | `BREW_X_MIN_INTERVAL` | X 接口请求的最小间隔（秒），默认 6 |
@@ -388,7 +391,7 @@ openapi.json    接口契约快照
 | --- | --- |
 | `GET /v1/health` | 服务状态、模型可达性、队列长度、cookie 来源 |
 | `POST /v1/resolve` | 同步解析小红书、公众号或 X 链接 |
-| `POST /v1/jobs` | 提交 `summary` / `collect` / `read_images` 任务 |
+| `POST /v1/jobs` | 提交 `summary` / `collect` / `read_images` / `essay` 任务 |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | 任务列表 / 任务状态 |
 | `GET /v1/jobs/{id}/result` | 成功后的结果 |
 | `POST /v1/jobs/{id}/cancel` · `/retry` | 取消 / 重试 |

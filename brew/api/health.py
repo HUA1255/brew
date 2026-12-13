@@ -38,6 +38,11 @@ class ModelHealth(BaseModel):
     vision: VisionModelHealth
 
 
+class SearchHealth(BaseModel):
+    configured: bool
+    provider: str
+
+
 class QueueHealth(BaseModel):
     length: int
     current_job_id: str | None
@@ -52,6 +57,7 @@ class HealthResponse(BaseModel):
     ready: bool
     version: str
     commit: str | None
+    search: SearchHealth
     model: ModelHealth
     queue: QueueHealth
     xiaohongshu: XiaohongshuHealth
@@ -130,6 +136,9 @@ async def health(request: Request) -> HealthResponse:
         ready=_ready(store, settings.data_dir),
         version=__version__,
         commit=settings.commit,
+        search=SearchHealth(
+            configured=settings.search_configured, provider=settings.search_provider
+        ),
         model=ModelHealth(
             text=TextModelHealth(
                 model=settings.summary_model, reachable=reachable

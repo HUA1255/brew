@@ -824,6 +824,12 @@ function Show-SettingsPlan {
     Write-Info "Settings file: $Path"
     Write-Info 'Keys (secret values are never printed):'
     foreach ($key in $Values.Keys) {
+        if ($key -eq 'BREW_SEARCH_API_KEY') {
+            if (-not [string]::IsNullOrWhiteSpace([string]$Values[$key])) {
+                Write-Info '  BREW_SEARCH_API_KEY (preserved, value not printed)'
+            }
+            continue
+        }
         if ($key -eq 'BREW_API_TOKEN' -or $key -eq 'BREW_OPENCODE_API_KEY') {
             continue
         }
@@ -1094,6 +1100,19 @@ if ($PSBoundParameters.ContainsKey('XhsMinInterval')) {
 }
 elseif (-not $settings.Contains('BREW_XHS_MIN_INTERVAL') -or [string]::IsNullOrWhiteSpace([string]($settings['BREW_XHS_MIN_INTERVAL']))) {
     $settings['BREW_XHS_MIN_INTERVAL'] = '6.0'
+}
+
+# Optional search settings. Keep existing values through upgrades.
+foreach ($name in @('BREW_SEARCH_PROVIDER', 'BREW_SEARCH_API_KEY')) {
+    if (-not $settings.Contains($name) -or [string]::IsNullOrWhiteSpace([string]$settings[$name])) {
+        $candidate = [Environment]::GetEnvironmentVariable($name)
+        if (-not [string]::IsNullOrWhiteSpace($candidate)) {
+            $settings[$name] = $candidate
+        }
+    }
+}
+if (-not $settings.Contains('BREW_SEARCH_PROVIDER')) {
+    $settings['BREW_SEARCH_PROVIDER'] = 'tavily'
 }
 
 $tokenWasPresent = $settings.Contains('BREW_API_TOKEN') -and -not [string]::IsNullOrWhiteSpace([string]($settings['BREW_API_TOKEN']))

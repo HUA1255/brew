@@ -99,6 +99,12 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量只注入 `BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
 9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。
 
+### 启用联网写作
+
+在服务的 `secrets\settings.env` 设置 `BREW_SEARCH_PROVIDER=tavily` 和 `BREW_SEARCH_API_KEY`，重启服务。安装和升级优先保留已有值，空缺时读取同名环境变量。不要将密钥放在命令参数或提交记录中。
+
+检查 `GET /v1/health` 的 `search.configured` 和 `search.provider`。此处只检查配置，不验证凭证或消耗搜索额度。搜索服务需要 HTTPS 出站，候选网页需要直连公网和 DNS 解析。提交一次 `essay` 后点开引用，检查网页是否支持文中论述。
+
 ### 升级
 
 重新运行 `install.ps1`（管理员）：
@@ -149,6 +155,8 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 | `BREW_API_TOKEN` | 必填 | 所有接口的 Bearer token；安装时自动生成 |
 | `BREW_DATA_DIR` | 必填 | 数据目录（SQLite 等） |
 | `BREW_OPENCODE_API_KEY` | 必填 | opencode go API key；首次安装前必须准备好 |
+| `BREW_SEARCH_PROVIDER` | `tavily` | 文章检索服务，目前只支持 Tavily |
+| `BREW_SEARCH_API_KEY` | 空 | 仅联网写作需要，预演不显示密钥 |
 | `BREW_SECRETS_DIR` | `<BREW_DATA_DIR>/../secrets` | 密钥目录 |
 | `BREW_DB_PATH` | `<BREW_DATA_DIR>/brew.db` | SQLite 路径 |
 | `BREW_COOKIE_FILE` | `<BREW_SECRETS_DIR>/xiaohongshu-cookies.txt` | 小红书 cookie 文件（与 settings.env 分开） |

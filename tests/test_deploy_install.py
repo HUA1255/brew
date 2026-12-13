@@ -301,6 +301,7 @@ def test_dry_run_never_prints_existing_secrets(tmp_path: Path) -> None:
     api_key_value = "dry-run-key-do-not-print"
     settings_file.write_text(
         "BREW_API_TOKEN=" + token_value + "\n"
+        "BREW_SEARCH_PROVIDER=tavily\nBREW_SEARCH_API_KEY=dry-run-search-secret\n"
         "BREW_OPENCODE_API_KEY=" + api_key_value + "\n",
         encoding="utf-8",
     )
@@ -313,6 +314,9 @@ def test_dry_run_never_prints_existing_secrets(tmp_path: Path) -> None:
     assert result.returncode == 0, output
     assert token_value not in output
     assert api_key_value not in output
+    assert "dry-run-search-secret" not in output
+    assert "BREW_SEARCH_PROVIDER=tavily" in output
+    assert "BREW_SEARCH_API_KEY (preserved" in output
     assert "BREW_API_TOKEN (preserved" in output
     assert "BREW_OPENCODE_API_KEY (preserved" in output
     assert not root.exists()

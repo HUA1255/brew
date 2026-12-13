@@ -12,6 +12,10 @@ TERMINAL_STATUSES = frozenset({"succeeded", "failed", "cancelled"})
 
 STAGES = (
     "queued",
+    "plan",
+    "search",
+    "fetch",
+    "write",
     "classify",
     "summarize",
     "resolve",
@@ -22,7 +26,7 @@ STAGES = (
     "cancelled",
 )
 
-JOB_KINDS = ("summary", "collect", "read_images")
+JOB_KINDS = ("summary", "collect", "read_images", "essay")
 SUPPORTED_KINDS = JOB_KINDS
 
 NON_RETRYABLE_ERROR_CODES = frozenset(
@@ -32,6 +36,7 @@ NON_RETRYABLE_ERROR_CODES = frozenset(
         "X_SUSPENDED",
         "WECHAT_DELETED",
         "WECHAT_BLOCKED",
+        "SEARCH_NOT_CONFIGURED",
         "INVALID_URL",
         "UNSUPPORTED_URL",
         "MODEL_NOT_FOUND",

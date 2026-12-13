@@ -1,8 +1,6 @@
 import httpx
 import pytest
-
 from helpers import AUTH, wait_terminal
-
 
 SHORT = "https://mp.weixin.qq.com/s/test-article"
 LONG = "https://mp.weixin.qq.com/s?__biz=abc&mid=123&idx=1&sn=xyz"
@@ -33,8 +31,15 @@ def test_resolve(start, url):
     assert data["published_at"] == "2023-11-14T22:13:20+00:00"
     assert data["images"] == [IMAGE, IMAGE + "2"]
     assert data["text"].split("\n\n") == [
-        "## 第一节", "开头", f"![]({IMAGE})", "- 项目", "> 摘录",
-        f"![]({IMAGE}2)", "[嵌入视频]", "[嵌入音频]", "结束",
+        "## 第一节",
+        "开头",
+        f"![]({IMAGE})",
+        "- 项目",
+        "> 摘录",
+        f"![]({IMAGE}2)",
+        "[嵌入视频]",
+        "[嵌入音频]",
+        "结束",
     ]
 
 
@@ -47,26 +52,37 @@ def test_collect_and_read(start, fake_model):
         return httpx.Response(200, content=b"offline", headers={"content-type": mime})
 
     with start(link_transport=httpx.MockTransport(handle)) as client:
-        job = client.post("/v1/jobs", headers=AUTH, json={"kind": "collect", "url": SHORT}).json()
+        job = client.post(
+            "/v1/jobs", headers=AUTH, json={"kind": "collect", "url": SHORT}
+        ).json()
         assert wait_terminal(client, job["id"])["status"] == "succeeded"
         data = client.get(f"/v1/jobs/{job['id']}/result", headers=AUTH).json()["result"]
         assert [f["filename"] for f in data["files"]] == ["01.jpg", "02.png"]
         assert data["platform"] == "wechat" and data["images"] == [IMAGE, IMAGE + "2"]
         fake_model.vision_replies = ['{"text":"字","description":"图"}'] * 2
-        read = client.post("/v1/jobs", headers=AUTH, json={
-            "kind": "read_images", "source_job_id": job["id"],
-        }).json()
+        read = client.post(
+            "/v1/jobs",
+            headers=AUTH,
+            json={
+                "kind": "read_images",
+                "source_job_id": job["id"],
+            },
+        ).json()
         assert wait_terminal(client, read["id"])["status"] == "succeeded"
         assert len(fake_model.vision_requests) == 2
 
 
-@pytest.mark.parametrize("url,body,code,retry", [
-    (SHORT, "环境异常", "WECHAT_VERIFICATION", True),
-    (SHORT, "该内容已被发布者删除", "WECHAT_DELETED", False),
-    (SHORT, "内容违规", "WECHAT_BLOCKED", False),
-    ("https://mp.weixin.qq.com/mp/appmsgalbum", "", "UNSUPPORTED_URL", False),
-    ("https://mp.weixin.qq.com/", "", "UNSUPPORTED_URL", False),
-])
+@pytest.mark.parametrize(
+    "url,body,code,retry",
+    [
+        (SHORT, "<script>TCaptcha()</script>", "WECHAT_VERIFICATION", True),
+        (SHORT, "环境异常", "WECHAT_VERIFICATION", True),
+        (SHORT, "该内容已被发布者删除", "WECHAT_DELETED", False),
+        (SHORT, "内容违规", "WECHAT_BLOCKED", False),
+        ("https://mp.weixin.qq.com/mp/appmsgalbum", "", "UNSUPPORTED_URL", False),
+        ("https://mp.weixin.qq.com/", "", "UNSUPPORTED_URL", False),
+    ],
+)
 def test_error(start, url, body, code, retry):
     calls = []
 
@@ -75,7 +91,9 @@ def test_error(start, url, body, code, retry):
         return httpx.Response(200, text=body)
 
     with start(link_transport=httpx.MockTransport(handle)) as client:
-        job = client.post("/v1/jobs", headers=AUTH, json={"kind": "collect", "url": url}).json()
+        job = client.post(
+            "/v1/jobs", headers=AUTH, json={"kind": "collect", "url": url}
+        ).json()
         done = wait_terminal(client, job["id"])
         assert done["error_code"] == code and done["retryable"] == retry
         assert len(calls) == int(bool(body))

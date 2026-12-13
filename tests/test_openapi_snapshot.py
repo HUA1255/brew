@@ -157,7 +157,11 @@ def test_collect_result_schema():
     schema = _schema()
     wrapper = _component(schema, "#/components/schemas/CollectJobResult")
     assert wrapper["properties"]["kind"]["const"] == "collect"
-    result = _component(schema, wrapper["properties"]["result"]["$ref"])
+    variants = wrapper["properties"]["result"]["anyOf"]
+    result = _component(schema, variants[0]["$ref"])
+    wechat = _component(schema, variants[1]["$ref"])
+    assert wechat["properties"]["platform"]["const"] == "wechat"
+    assert {"account", "images", "text", "files"} <= set(wechat["required"])
     fields = {
         "note_id",
         "canonical_url",

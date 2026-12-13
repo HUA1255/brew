@@ -27,6 +27,8 @@ SUPPORTED_KINDS = JOB_KINDS
 
 NON_RETRYABLE_ERROR_CODES = frozenset(
     {
+        "WECHAT_DELETED",
+        "WECHAT_BLOCKED",
         "INVALID_URL",
         "UNSUPPORTED_URL",
         "MODEL_NOT_FOUND",

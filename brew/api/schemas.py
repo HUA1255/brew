@@ -1,4 +1,4 @@
-"""Shared response models for Xiaohongshu note payloads.
+"""Shared response models for resolved links.
 
 ``POST /v1/resolve`` and the ``collect`` job result expose the same note
 metadata, so both contracts build on these models.
@@ -29,3 +29,16 @@ class NoteMetadata(BaseModel):
     tags: list[str]
     counts: NoteCounts
     video_url: str | None = None
+
+
+class WechatArticle(BaseModel):
+    platform: Literal["wechat"] = "wechat"
+    kind: Literal["article"] = "article"
+    canonical_url: str
+    title: str
+    account: str
+    author: str | None
+    published_at: str | None
+    text: str
+    images: list[str]
+    video_url: None = None

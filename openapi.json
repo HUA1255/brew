@@ -65,7 +65,15 @@
             "type": "string"
           },
           "result": {
-            "$ref": "#/components/schemas/CollectResult"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CollectResult"
+              },
+              {
+                "$ref": "#/components/schemas/WechatResult"
+              }
+            ],
+            "title": "Result"
           },
           "status": {
             "const": "succeeded",
@@ -966,6 +974,166 @@
         "title": "VisionModelHealth",
         "type": "object"
       },
+      "WechatArticle": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "canonical_url": {
+            "title": "Canonical Url",
+            "type": "string"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "kind": {
+            "const": "article",
+            "default": "article",
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "const": "wechat",
+            "default": "wechat",
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "video_url": {
+            "title": "Video Url",
+            "type": "null"
+          }
+        },
+        "required": [
+          "canonical_url",
+          "title",
+          "account",
+          "author",
+          "published_at",
+          "text",
+          "images"
+        ],
+        "title": "WechatArticle",
+        "type": "object"
+      },
+      "WechatResult": {
+        "properties": {
+          "account": {
+            "title": "Account",
+            "type": "string"
+          },
+          "author": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Author"
+          },
+          "canonical_url": {
+            "title": "Canonical Url",
+            "type": "string"
+          },
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileMetadata"
+            },
+            "title": "Files",
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Images",
+            "type": "array"
+          },
+          "kind": {
+            "const": "article",
+            "default": "article",
+            "title": "Kind",
+            "type": "string"
+          },
+          "platform": {
+            "const": "wechat",
+            "default": "wechat",
+            "title": "Platform",
+            "type": "string"
+          },
+          "published_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Published At"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "video_url": {
+            "title": "Video Url",
+            "type": "null"
+          }
+        },
+        "required": [
+          "canonical_url",
+          "title",
+          "account",
+          "author",
+          "published_at",
+          "text",
+          "images",
+          "files"
+        ],
+        "title": "WechatResult",
+        "type": "object"
+      },
       "XiaohongshuHealth": {
         "properties": {
           "cookie": {
@@ -1581,7 +1749,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ResolveResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ResolveResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/WechatArticle"
+                    }
+                  ],
+                  "title": "Response Resolve V1 Resolve Post"
                 }
               }
             },

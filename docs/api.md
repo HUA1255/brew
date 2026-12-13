@@ -12,7 +12,7 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 - `POST /v1/jobs/{id}/cancel`：取消排队中或运行中的任务，返回 `200` 和 `cancelled` 任务；其他状态返回 `409`。
 - `POST /v1/jobs/{id}/retry`：重试失败且 `retryable=true` 的任务，复用同一任务 id，返回 `200` 和 `queued` 任务；其他状态返回 `409`。
 - `DELETE /v1/jobs/{id}`：删除已结束的任务，返回 `204`；活动任务返回 `409`。
-- `POST /v1/resolve`：同步解析一个小红书链接，返回笔记元数据和视频地址。
+- `POST /v1/resolve`：同步解析小红书或公众号链接，返回对应平台的元数据和内容。
 - `GET /v1/jobs/{id}/files`：列出采集任务下载到的文件。
 - `GET /v1/jobs/{id}/files/{file_id}/content`：下载文件内容。
 - `DELETE /v1/jobs/{id}/files/{file_id}`：删除一个已采集的文件。
@@ -119,6 +119,14 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 ```
 
 `material` 只拼接读取成功的图片，并按成功顺序重新编号；可以直接作为摘要任务的一份 `kind="ocr"` 材料（图上文字）提交，例如 `{"kind":"summary","materials":[{"kind":"ocr","content":"<material>"}],"type":"图文"}`。
+
+### 公众号文章
+
+`POST /v1/resolve` 传 `{"url":"https://mp.weixin.qq.com/s/example-id"}`，也支持 `/s?__biz=...&mid=...&idx=...&sn=...`。
+返回 `platform=wechat`、`kind=article`、`canonical_url`、标题 `title`、公众号名 `account`、可空的 `author` 和 `published_at`、Markdown 正文 `text`、按正文顺序排列的 `images`。嵌入音视频只保留说明，`video_url` 为空。
+用同一链接提交 `{"kind":"collect","url":"..."}`，结果额外包含按顺序命名的 `files`，可把任务 ID 作为 `read_images` 的 `source_job_id`。
+
+两个入口共享 `BREW_WECHAT_MIN_INTERVAL`（默认 6 秒）。主页和合集返回 400 `UNSUPPORTED_URL`，删除返回 404 `WECHAT_DELETED`，屏蔽返回 403 `WECHAT_BLOCKED`，均不可重试。验证页返回 503 `WECHAT_VERIFICATION`，正文缺失返回 502 `WECHAT_PARSE_FAILED`，可稍后手动重试。
 
 ### 解析小红书链接
 

@@ -53,6 +53,7 @@ class Settings:
     port: int
     commit: str | None
     log_dir: Path | None = None
+    wechat_min_interval: float = 6.0
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -103,6 +104,7 @@ class Settings:
             port=int(get("BREW_PORT") or "17498"),
             commit=commit or None,
             log_dir=log_dir,
+            wechat_min_interval=float(get("BREW_WECHAT_MIN_INTERVAL") or "6"),
         )
 
     @classmethod

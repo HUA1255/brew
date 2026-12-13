@@ -1,4 +1,4 @@
-"""Collect a Xiaohongshu note: metadata plus waterless media downloads.
+"""Collect a graphic link or Xiaohongshu note: metadata plus waterless media downloads.
 
 The page is fetched exactly once through the injected fetcher (sharing the
 resolve pipeline and its error mapping), then every image in ``imageList``
@@ -18,6 +18,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable
 
+from brew.links import GraphicLinks
 from brew.store import FileStore
 from brew.xhs.client import PageRateLimiter, resolve_note
 from brew.xhs.errors import format_fetch_failure, host_path, map_fetch_error
@@ -29,6 +30,7 @@ DOWNLOAD_CONCURRENCY = 4
 logger = logging.getLogger(__name__)
 
 _EXTENSIONS = {
+    "image/gif": ".gif",
     "image/jpeg": ".jpg",
     "image/png": ".png",
     "image/webp": ".webp",
@@ -150,6 +152,7 @@ async def collect_note(
     data_dir: Path,
     file_store: FileStore,
     clock: Callable[[], datetime],
+    links: GraphicLinks | None = None,
     cookie_store=None,
     is_active: Callable[[], bool] | None = None,
     on_parsed: Callable[[], None] | None = None,
@@ -158,16 +161,22 @@ async def collect_note(
     staging = staging_dir(data_dir, job_id)
     reset_staging(staging)
 
-    canonical_url, note = await resolve_note(
-        fetcher, limiter, raw_url, cookie_store=cookie_store
-    )
+    graphic = await links.resolve(raw_url) if links else None
+    if graphic is None:
+        canonical_url, note = await resolve_note(
+            fetcher, limiter, raw_url, cookie_store=cookie_store
+        )
+        entries = media_entries(note)
+        downloader = fetcher
+    else:
+        entries = [MediaEntry(i, url, False) for i, url in enumerate(graphic.images, 1)]
+        downloader = links
     if on_parsed is not None:
         on_parsed()
 
-    entries = media_entries(note)
     files: list[dict] = []
     if entries:
-        downloaded = await _download_all(fetcher, entries)
+        downloaded = await _download_all(downloader, entries)
         if is_active is not None and not is_active():
             # Cancelled while downloading: leave no rows and no orphan blobs.
             shutil.rmtree(staging, ignore_errors=True)
@@ -192,6 +201,8 @@ async def collect_note(
                 )
                 files.append(record.public())
 
+    if graphic is not None:
+        return {**graphic.model_dump(), "files": files}
     return {
         "note_id": note.note_id,
         "canonical_url": canonical_url,

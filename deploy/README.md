@@ -164,6 +164,7 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 | `BREW_SUMMARY_MODEL` | `deepseek-v4.1-flash` | 摘要/类型判断模型 |
 | `BREW_VISION_MODEL` | `qwen-vl-max` | 读图模型（网关需支持视觉） |
 | `BREW_HTTP_TIMEOUT` | `120` | 模型调用超时（秒） |
+| `BREW_X_MEDIA_PROXY` | 空 | 当服务无法直连 `pbs.twimg.com` 时，在 `settings.env` 填写服务账户可访问的 HTTP 代理 URL 并重启服务。仅影响 X 配图下载，留空沿用 HTTPX 默认设置 |
 | `BREW_RETENTION_DAYS` | `30` | 采集文件保留天数 |
 | `BREW_XHS_MIN_INTERVAL` | `6.0` | 小红书页面请求之间的最小间隔（秒） |
 | `BREW_RETENTION_INTERVAL` | `3600` | 过期文件清理任务间隔（秒）；启动时也会先清理一次 |

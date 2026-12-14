@@ -379,6 +379,7 @@ openapi.json    接口契约快照
 | `BREW_RETENTION_DAYS` | 采集文件保留天数，默认 30 |
 | `BREW_X_MIN_INTERVAL` | X 接口请求的最小间隔（秒），默认 6 |
 | `BREW_X_API_BASE` | FxTwitter 接口根地址，默认 `https://api.fxtwitter.com` |
+| `BREW_X_MEDIA_PROXY` | 仅用于下载 `pbs.twimg.com` 配图的代理 URL。留空时沿用 HTTPX 默认网络设置 |
 | `BREW_X_API_HOST` | 自建实例可指定 Host，请参阅 [API 文档](docs/api.md) |
 | `BREW_WECHAT_MIN_INTERVAL` | 公众号页面请求的最小间隔（秒），默认 6 |
 | `BREW_XHS_MIN_INTERVAL` | 小红书页面请求的最小间隔（秒），默认 6 |

@@ -171,6 +171,8 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 返回 `platform=wechat`、`kind=article`、`canonical_url`、标题 `title`、公众号名 `account`、可空的 `author` 和 `published_at`、Markdown 正文 `text`、按正文顺序排列的 `images`。嵌入音视频只保留说明，`video_url` 为空。
 用同一链接提交 `{"kind":"collect","url":"..."}`，结果额外包含按顺序命名的 `files`，可把任务 ID 作为 `read_images` 的 `source_job_id`。
 
+页面参数有效且 `sn` 为 32 位十六进制时，`canonical_url` 返回长链接，否则保留请求链接。微信可能对长链接要求验证。每个服务进程在内存中保留最近 256 条长短链接对应关系，收到匹配的长链接时用原短链接重新抓取正文。服务重启或映射淘汰后，建议使用原短链接。
+
 两个入口共享 `BREW_WECHAT_MIN_INTERVAL`（默认 6 秒）。主页和合集返回 400 `UNSUPPORTED_URL`，删除返回 404 `WECHAT_DELETED`，屏蔽返回 403 `WECHAT_BLOCKED`，均不可重试。验证页返回 503 `WECHAT_VERIFICATION`，正文缺失返回 502 `WECHAT_PARSE_FAILED`，可稍后手动重试。
 
 ### X 普通帖子和长文

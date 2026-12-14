@@ -96,18 +96,18 @@ def parse(response: httpx.Response) -> WechatArticle:
 
     scripts = "\n".join(doc.xpath("//script/text()"))
 
-    def variable(name):
-        match = re.search(
+    def variable(name, pattern=None):
+        matches = re.finditer(
             rf"""\b{name}\s*=\s*(?:["']{{2}}\s*\|\|\s*)?(?:"([^"]+)"|'([^']+)'|(\d+))""",
             scripts,
         )
-        return (
-            unescape(next(value for value in match.groups() if value)).replace(
+        for match in matches:
+            value = unescape(next(v for v in match.groups() if v)).replace(
                 r"\x3d", "="
             )
-            if match
-            else ""
-        )
+            if pattern is None or re.fullmatch(pattern, value):
+                return value
+        return ""
 
     def field(key):
         element = doc.get_element_by_id(key, None)
@@ -116,9 +116,20 @@ def parse(response: httpx.Response) -> WechatArticle:
         values = doc.xpath("//meta[@property=$key or @name=$key]/@content", key=key)
         return values[0].strip() if values else ""
 
-    params = {k: variable(k.lstrip("_")) or variable(k) for k in KEYS}
+    # Unrelated scripts can assign a short numeric sn before the article signature.
+    params = {
+        "__biz": variable("biz") or variable("__biz"),
+        "mid": variable("mid"),
+        "idx": variable("idx"),
+        "sn": variable("sn", r"[0-9a-fA-F]{32}"),
+    }
     canonical = str(response.url)
-    if all(params.values()):
+    if (
+        re.fullmatch(r"[A-Za-z0-9_+/-]+={0,2}", params["__biz"])
+        and re.fullmatch(r"[1-9][0-9]*", params["mid"])
+        and re.fullmatch(r"[1-9][0-9]*", params["idx"])
+        and params["sn"]
+    ):
         canonical = SITE + "/s?" + urlencode(params)
     published = (
         field("publish_time")

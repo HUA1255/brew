@@ -1,3 +1,4 @@
+import asyncio
 from dataclasses import replace
 
 import httpx
@@ -290,3 +291,27 @@ def test_both_sources_fail(start, settings):
         app_settings=replace(settings, x_min_interval=0), link_transport=transport
     ) as client:
         assert resolve(client).json()["error_code"] == "X_UNAVAILABLE"
+
+
+def test_proxy_only_for_x_images(settings, monkeypatch):
+    from brew.links import GraphicLinks
+
+    proxy = "http://proxy.example:8080"
+    links = GraphicLinks(replace(settings, x_media_proxy=proxy))
+    routes = []
+    original = httpx.AsyncClient
+
+    def client(**kwargs):
+        routes.append(kwargs.pop("proxy", None))
+        kwargs["transport"] = httpx.MockTransport(
+            lambda req: httpx.Response(
+                200, content=b"image", headers={"Content-Type": "image/jpeg"}
+            )
+        )
+        return original(**kwargs)
+
+    monkeypatch.setattr(httpx, "AsyncClient", client)
+    asyncio.run(links.get("https://api.fxtwitter.com/example/status/123"))
+    asyncio.run(links.fetch_bytes(PHOTO))
+    asyncio.run(links.fetch_bytes("https://mmbiz.qpic.cn/example"))
+    assert routes == [None, proxy, None]

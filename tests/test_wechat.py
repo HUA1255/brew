@@ -1,14 +1,23 @@
+from dataclasses import replace
+
 import httpx
 import pytest
 from helpers import AUTH, wait_terminal
 
 SHORT = "https://mp.weixin.qq.com/s/test-article"
-LONG = "https://mp.weixin.qq.com/s?__biz=abc&mid=123&idx=1&sn=xyz"
+SN = "0123456789abcdef0123456789abcdef"
+LONG = f"https://mp.weixin.qq.com/s?__biz=abc&mid=123&idx=1&sn={SN}"
 IMAGE = "https://mmbiz.qpic.cn/example/1"
+SCRIPT = f"""
+<script>
+var sn=180;
+var biz="abc"; var mid="123"; var idx="1"; var sn="{SN}"; var ct="1700000000";
+</script>
+"""
 PAGE = f"""
 <meta name="author" content="示例作者">
 <h1 id="activity-name">示例标题</h1><span id="js_name">示例号</span>
-<script>var biz="abc"; var mid="123"; var idx="1"; var sn="xyz"; var ct="1700000000";</script>
+{SCRIPT}
 <div id="js_content"><style>omit</style><h2>第一节</h2><p>开头</p>
 <img data-src="{IMAGE}" src="placeholder"><script>omit</script>
 <ul><li>项目</li></ul><blockquote>摘录</blockquote><img src="{IMAGE}2">
@@ -41,6 +50,48 @@ def test_resolve(start, url):
         "[嵌入音频]",
         "结束",
     ]
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ('biz="abc"', 'biz="bad value"'),
+        ('mid="123"', 'mid="oops"'),
+        ('idx="1"', 'idx="0"'),
+        (f'sn="{SN}"', 'sn="invalid"'),
+    ],
+)
+def test_bad_canonical_fields_keep_short_url(start, before, after):
+    page = PAGE.replace(before, after)
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, text=page))
+    with start(link_transport=transport) as client:
+        data = client.post("/v1/resolve", headers=AUTH, json={"url": SHORT}).json()
+    assert data["canonical_url"] == SHORT
+
+
+def test_collect_canonical_refetches_original_short_link(start, settings):
+    calls = []
+
+    def handle(req):
+        calls.append(str(req.url))
+        if str(req.url) == LONG:
+            return httpx.Response(302, headers={"Location": "/captcha"})
+        page = f'{SCRIPT}<div id="js_content">version {len(calls)}</div>'
+        return httpx.Response(200, text=page)
+
+    with start(
+        app_settings=replace(settings, wechat_min_interval=0),
+        link_transport=httpx.MockTransport(handle),
+    ) as client:
+        article = client.post("/v1/resolve", headers=AUTH, json={"url": SHORT}).json()
+        assert article["canonical_url"] == LONG
+        job = client.post(
+            "/v1/jobs", headers=AUTH, json={"kind": "collect", "url": LONG}
+        ).json()
+        assert wait_terminal(client, job["id"])["status"] == "succeeded"
+        data = client.get(f"/v1/jobs/{job['id']}/result", headers=AUTH).json()["result"]
+        assert data["text"] == "version 2"
+        assert calls == [SHORT, SHORT]
 
 
 def test_collect_and_read(start, fake_model):

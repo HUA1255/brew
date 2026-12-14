@@ -57,6 +57,7 @@ class Settings:
     x_min_interval: float = 6.0
     x_api_base: str = "https://api.fxtwitter.com"
     x_api_host: str | None = None
+    x_media_proxy: str | None = field(default=None, repr=False)
     search_provider: str = "tavily"
     search_api_key: str = field(default="", repr=False)
 
@@ -118,6 +119,7 @@ class Settings:
             search_provider=(get("BREW_SEARCH_PROVIDER") or "tavily").strip().lower(),
             search_api_key=(get("BREW_SEARCH_API_KEY") or "").strip(),
             x_api_host=get("BREW_X_API_HOST") or None,
+            x_media_proxy=(get("BREW_X_MEDIA_PROXY") or "").strip() or None,
             wechat_min_interval=float(get("BREW_WECHAT_MIN_INTERVAL") or "6"),
         )
 

@@ -80,6 +80,7 @@ def test_settings_file_fills_missing_keys_and_env_wins(monkeypatch, tmp_path):
                 "BREW_OPENCODE_API_KEY=file-key",
                 "BREW_PORT=18001",
                 "BREW_HTTP_TIMEOUT=42.5",
+                "BREW_X_MEDIA_PROXY=http://proxy.example:8080",
                 "",
             ]
         ),
@@ -95,6 +96,8 @@ def test_settings_file_fills_missing_keys_and_env_wins(monkeypatch, tmp_path):
     assert settings.data_dir == data_dir
     assert settings.port == 18001
     assert settings.http_timeout == 42.5
+    assert settings.x_media_proxy == "http://proxy.example:8080"
+    assert settings.x_media_proxy not in repr(settings)
 
 
 def test_root_secrets_settings_file_is_the_fallback(monkeypatch, tmp_path):

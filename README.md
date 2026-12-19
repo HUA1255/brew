@@ -7,8 +7,8 @@
 
 **自己部署的内容节点。**
 
-小红书链接、公众号文章、X 帖子、图片、转写稿和正文进去，出来的是笔记元数据、无水印原图、图上文字和按类型整理好的摘要。<br>
-只返回结构化 JSON，抓取和模型调用都由你自己的机器发起，不需要 GPU。
+小红书链接、公众号文章、X 帖子、图片、转写稿和正文进去，出来的是笔记元数据、原图、图上文字和按类型整理好的摘要。也可以给个题目，让 Brew 联网查资料，写一篇带出处的中文短文。<br>
+任务结果都是结构化 JSON，抓取和模型调用都由你自己的机器发起，不需要 GPU。
 
 <p><a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue?style=flat-square" alt="license"></a> <img src="https://img.shields.io/badge/stack-FastAPI_·_SQLite-0b84fe?style=flat-square" alt="stack"> <img src="https://img.shields.io/badge/version-1.0.0-blue?style=flat-square" alt="version"> <img src="https://img.shields.io/badge/platform-Windows_·_no_GPU-555?style=flat-square" alt="platform"></p>
 
@@ -24,9 +24,9 @@
 
 | | |
 | --- | --- |
-| 📚 **联网写作** | 提交 `{"kind":"essay"}`，按可选提示词检索、抓取网页并生成中文短文，附按首次引用顺序排列的来源。需配置搜索密钥，见[接口说明](docs/api.md#联网写作essay) |
+| 📚 **联网写作** | 提交 `{"kind":"essay"}` 自动选题，也可以用 `prompt` 给个方向、用 `avoid_titles` 避开写过的题目。只列出抓到正文且文中引用过的网页，按首次引用顺序编号，见[接口说明](docs/api.md#联网写作essay) |
 | 🔗 **链接直接解析** | 粘贴 App 里分享的 `xhslink` 短链、`xiaohongshu.com` 或 `rednote.com` 长链，同步返回笔记类型、标题、作者、话题、互动数和视频地址。公众号单篇文章返回 Markdown 正文和有序配图，采集后可直接读图。X 支持普通帖子和长文，带视频或 GIF 时返回 MP4 直链 |
-| 🖼️ **原图采集** | 下载无水印原图，实况图连同短视频一起下载；文件留在服务端，凭同一个 token 下载，30 天后自动清理 |
+| 🖼️ **原图采集** | 下载小红书无水印原图和实况图里的短视频，按原文顺序保存公众号和 X 的配图。文件留在服务端，凭同一个 token 下载，默认 30 天后自动清理 |
 | 👀 **读图** | 云端视觉模型逐张读出图上的文字并概述内容；HEIC、AVIF 和超大图先转成 JPEG；单张失败不拖累其余图片 |
 | 📝 **按类型摘要** | 会议、口述灵感、课程讲座、视频、图文各有一套提示词；不指定类型时先让模型判断，判断不出按会议整理并注明 |
 | 🧺 **多份材料一起摘** | 转写稿、正文、图上文字可以一起提交，图文加视频的混合笔记只出一份摘要 |
@@ -47,7 +47,8 @@
 
 ## 适合用来做什么
 
-- **整理收藏的笔记**：把小红书上收藏的图文笔记变成带原图、图上文字和摘要的素材，放进自己的笔记库。
+- **整理收藏的笔记**：把收藏的小红书笔记、公众号文章和 X 帖子变成带配图、图上文字和摘要的素材，放进自己的笔记库。
+- **给短文找出处**：给个方向，让 Brew 检索、读网页、写初稿，再按文中的编号点开原文核对。
 - **视频笔记转文字**：Brew 解析出视频直链，交给语音转写服务（比如 BeeBox），再把转写稿交回 Brew 做摘要。
 - **录音摘要**：把会议、讲座、口述的转写稿交给 Brew，按类型整理成结构化的 Markdown。
 - **给 AI Agent 加上“看”和“读”的能力**：Agent 调用 `/v1` 拿到结构化的笔记、图上文字和摘要，再做检索、写作或问答。
@@ -70,7 +71,9 @@ Brew 是 DSH 系统里的内容节点。DSH 是一套自用的内容工作流：
 
 ## 快速上手
 
-**运行要求**：Windows 10/11 或 Windows Server、[uv](https://docs.astral.sh/uv/)、Git for Windows，以及一个 [opencode go](https://opencode.ai) 模型网关的 API key。Python 3.12 由 uv 按锁文件准备，不需要 GPU。
+**运行要求**：Windows 10/11 或 Windows Server、[uv](https://docs.astral.sh/uv/)、Git for Windows，以及一个 [opencode go](https://opencode.ai) 模型网关的 API key。Python 3.12 由 uv 按锁文件准备，不需要 GPU。只有联网写作还需要 Tavily 的 `BREW_SEARCH_API_KEY`，见[启用联网写作](deploy/README.md#启用联网写作)。
+
+**选版本**：下面的安装命令固定在 `v1.0.0`。公众号、X、HEIC 转换和联网写作都是这个版本之后加的。要用这些功能，在 `main` 分支运行安装脚本，去掉命令末尾的 `-Tag v1.0.0`。
 
 **生产安装**（注册为 Windows 服务，开机自启、崩溃自动重启），在仓库根目录用管理员 PowerShell 执行：
 
@@ -91,15 +94,20 @@ Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/health
 
 ```powershell
 $url = 'https://www.xiaohongshu.com/explore/<笔记 id>?xsec_token=...'
-Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' `
-  -Body (@{ url = $url } | ConvertTo-Json) http://127.0.0.1:17498/v1/resolve      # 同步返回笔记元数据
-$job = Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' `
-  -Body (@{ kind = 'collect'; url = $url } | ConvertTo-Json) http://127.0.0.1:17498/v1/jobs
-Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/jobs/$($job.id)          # 轮询到 succeeded
-Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/jobs/$($job.id)/result   # 正文、话题、文件列表
+$note = Invoke-RestMethod -Method Post -ErrorAction Stop -Headers $h -ContentType 'application/json; charset=utf-8' `
+  -Body (@{ url = $url } | ConvertTo-Json) http://127.0.0.1:17498/v1/resolve
+$job = Invoke-RestMethod -Method Post -ErrorAction Stop -Headers $h -ContentType 'application/json; charset=utf-8' `
+  -Body (@{ kind = 'collect'; url = $note.canonical_url } | ConvertTo-Json) http://127.0.0.1:17498/v1/jobs
+$jobUrl = "http://127.0.0.1:17498/v1/jobs/$($job.id)"
+while ($job.status -in 'queued', 'running') {
+  Start-Sleep -Seconds 2
+  $job = Invoke-RestMethod -Headers $h -Uri $jobUrl -ErrorAction Stop
+}
+if ($job.status -ne 'succeeded') { throw "$($job.status) $($job.error_code)" }
+Invoke-RestMethod -Headers $h -Uri "$jobUrl/result" -ErrorAction Stop
 ```
 
-采集完成后，提交 `{kind: "read_images", source_job_id: <采集任务 id>}` 读图，再把读图结果里的 `material` 作为一份 `kind: "ocr"` 材料提交摘要任务。各任务的请求和结果格式见[接口说明](docs/api.md)。
+在 `main` 上，把 `$url` 换成公众号文章或 X 单条帖子的链接也可以。采集到图片后，提交 `{kind: "read_images", source_job_id: <采集任务 id>}` 读图，再把读图结果里的 `material` 作为一份 `kind: "ocr"` 材料提交摘要任务。各任务的请求和结果格式见[接口说明](docs/api.md)。
 
 **开发或临时运行**：
 
@@ -129,8 +137,8 @@ Brew 的安装、升级和验证全部脚本化，每一步都有可以检查的
 规则：
 1. 需要管理员权限、会注册或修改系统服务的步骤，先说明要做什么，等我确认后再执行。
 2. 每一步都用指南里的检查方法确认结果，失败时先看日志定位原因，不要跳过或绕过检查。
-3. 不要打印、记录或提交 secrets\settings.env 里的 token、模型 key 和任何 cookie。
-4. 模型 key 由我自己设置到环境变量或 settings.env 里，不要向我索要明文。
+3. 不要打印、记录或提交 token、模型 key、搜索 key 和任何 cookie。
+4. 模型和搜索的 key 由我自己设置到环境变量或 settings.env 里，不要向我索要明文。
 5. 完成后告诉我：安装的版本、服务状态、/v1/health 的结果，以及测试任务的结果。
 ```
 
@@ -151,14 +159,16 @@ Get-NetTCPConnection -LocalPort 17498 -State Listen -ErrorAction SilentlyContinu
 
 **2. 获取代码并切到最新发布版本**
 
+需要公众号、X、HEIC 转换或联网写作时，保留 `main` 分支，跳过下面最后两行。
+
 ```powershell
 git clone https://github.com/HUA1255/brew.git
-cd brew
-$tag = git describe --tags --abbrev=0
+Set-Location brew
+$tag = git describe --tags '--abbrev=0'
 git checkout $tag
 ```
 
-检查：`git status` 干净，`$tag` 形如 `v1.0.0`。
+检查：`git status` 干净，当前分支为 `main` 或已切到指定的 tag。
 
 **3. 预演安装（不改动机器）**
 
@@ -170,7 +180,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -DryRun
 
 **4. 正式安装（需要管理员，先征得用户确认）**
 
-请用户先在当前会话设置 `BREW_OPENCODE_API_KEY`，或提前写进 `C:\Brew\secrets\settings.env`，然后执行：
+请用户先在当前会话设置 `BREW_OPENCODE_API_KEY`，或提前写进 `C:\Brew\secrets\settings.env`。要用联网写作，再设置 `BREW_SEARCH_API_KEY`。如果第 2 步保留了 `main`，执行时去掉 `-Tag $tag`。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -Tag $tag
@@ -185,7 +195,7 @@ $h = @{ Authorization = "Bearer $env:BREW_API_TOKEN" }
 Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/health
 ```
 
-`/v1/health` 返回 200，文本模型可达，vision 模型已配置。token 只放进当前会话的环境变量，不要输出到屏幕。
+`/v1/health` 返回 200，核对 `commit`，确认文本模型可达、vision 模型已配置。需要联网写作时，再看 `search.configured` 是否为 `true`。这里仅检查搜索配置，不验证密钥。token 只放进当前会话的环境变量，不要输出到屏幕。
 
 **5. 端到端验收**
 
@@ -193,8 +203,14 @@ Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/health
 
 ```powershell
 $body = @{ kind = 'summary'; type = '会议'; materials = @(@{ kind = 'transcript'; content = '说话人 1：下周三之前把方案定下来。' }) } | ConvertTo-Json -Depth 4
-$job = Invoke-RestMethod -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body $body http://127.0.0.1:17498/v1/jobs
-Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/jobs/$($job.id)/result
+$job = Invoke-RestMethod -Method Post -ErrorAction Stop -Headers $h -ContentType 'application/json; charset=utf-8' -Body $body http://127.0.0.1:17498/v1/jobs
+$jobUrl = "http://127.0.0.1:17498/v1/jobs/$($job.id)"
+while ($job.status -in 'queued', 'running') {
+  Start-Sleep -Seconds 2
+  $job = Invoke-RestMethod -Headers $h -Uri $jobUrl -ErrorAction Stop
+}
+if ($job.status -ne 'succeeded') { throw "$($job.status) $($job.error_code)" }
+(Invoke-RestMethod -Headers $h -Uri "$jobUrl/result" -ErrorAction Stop).result
 ```
 
 检查：任务状态变为 `succeeded`，结果里有 `type` 和 `markdown`。完成后用 `DELETE /v1/jobs/{id}` 删掉测试任务。小红书链接的验收请用户提供一条自己的笔记链接，按[快速上手](#快速上手)里的命令执行。
@@ -202,15 +218,16 @@ Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/jobs/$($job.id)/result
 **6. 升级**
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -Tag <新版本>
+powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -Tag '<新版本>'
 ```
 
-脚本会停服务、更新代码、重新同步依赖、保留现有 token、key 和模型配置，再重启服务并做健康检查。回滚就是用上一个 tag 再跑一遍。
+跟随 `main` 升级时省略 `-Tag '<新版本>'`。脚本会停服务、更新代码、重新同步依赖、保留现有 token、key 和模型配置，再重启服务并做健康检查。回滚到已发布版本就用对应的 tag 再跑一遍。
 
 ### 出问题时
 
 - 先看 `C:\Brew\logs\brew-server.log`，服务起不来时看同目录的 `BrewService.err.log` 和 `BrewService.wrapper.log`。
 - 读图失败时，日志里有模型网关返回的原因（截断到 500 字，不含图片和 key）。
+- 公众号长链接要求验证时，换回分享时的原短链。X 帖子能解析但配图下不来时，检查服务能否访问 `pbs.twimg.com`，必要时单独配置 `BREW_X_MEDIA_PROXY` 并重启服务。
 - 不要手动修改 `C:\Brew\app` 里的代码，升级时会被覆盖。
 
 ---
@@ -223,7 +240,7 @@ Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓
 
 **为什么只做接口**
 - 抓取和摘要是被调用的能力，调用方可能是网关、脚本或 AI Agent，没有必要再做一个工作台。
-- Brew 只返回结构化 JSON，不知道调用方把结果渲染成什么样，换一个前端也不用改它。
+- Brew 用结构化 JSON 返回任务结果，原图等文件单独下载。结果怎么展示由调用方决定，换一个前端也不用改它。
 - 和 BeeBox 用同一种任务接口，网关只需要一套调用、轮询和重试代码。
 
 ### 小红书抓取：移植 XHS-Downloader
@@ -233,12 +250,12 @@ Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓
 | 解析核心 | 移植 [XHS-Downloader](https://github.com/JoeanAmier/XHS-Downloader)（GPL-3.0） | 链接规则、页面状态解析、原图和视频地址的取法都经过大量用户验证；按 Brew 的 HTTP 服务形态拆成小模块重写，对应关系见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) |
 | 请求 | `curl_cffi` 模拟 Chrome 指纹 | 普通 HTTP 客户端容易被直接拦下 |
 | cookie | 默认不带；被拦时自动拿一次游客 cookie；仍不行再由用户手动上传 | 不做扫码登录，不保存账号；cookie 单独存文件，更新后不用重启 |
-| 频率 | 同一平台的页面请求至少间隔 6 秒，被拦最多重试一轮，绝不循环 | 对平台友好，也降低被封的风险 |
+| 频率 | 页面请求默认至少间隔 6 秒，遇到网络连接错误时换新会话重试一次 | 对平台友好，也降低被封的风险 |
 | 不做 | 评论、签名接口、批量采集 | 评论要走签名接口，难度高、风险大，也超出个人整理的需要 |
 
 ### 模型：云端网关，不用本地 GPU
 
-摘要和读图都走 [opencode go](https://opencode.ai) 的 OpenAI 兼容接口，默认摘要模型 `deepseek-v4.1-flash`，读图模型 `qwen-vl-max`，都可以换。家里唯一的 GPU 留给语音转写；文本和视觉模型用云端的，质量更好，也不用管显存。
+摘要、写作和读图都走 [opencode go](https://opencode.ai) 的 OpenAI 兼容接口，摘要和写作默认用 `deepseek-v4.1-flash`，读图用 `qwen-vl-max`，都可以换。家里唯一的 GPU 留给语音转写；文本和视觉模型用云端的，质量更好，也不用管显存。
 
 ### 部署：Windows 原生服务
 
@@ -246,7 +263,7 @@ Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓
 | --- | --- |
 | Windows 原生运行，依赖由 **uv** 锁定 | 和 BeeBox 跑在同一台主机上，用同一套工具链；`uv sync --frozen` 保证线上和开发环境一致 |
 | 用 **WinSW** 托管为系统服务 | 开机自启、不需要登录、崩溃后 5 秒自动重启；WinSW 下载后校验 SHA256 |
-| 按 **git tag** 部署 | 线上代码对应一个明确的版本，`/v1/health` 报告部署的 commit |
+| 按 **git tag** 部署，也可以跟随 `main` | 用 tag 固定版本，省略 `-Tag` 跟随远端默认分支，`/v1/health` 报告部署的 commit |
 | 端口、目录、服务名都和 BeeBox 分开 | 端口 `17498`、根目录 `C:\Brew`、服务名 `Brew`；安装脚本检查冲突 |
 
 ### 技术栈
@@ -256,7 +273,7 @@ Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓
 | Web 框架 | FastAPI + Uvicorn | 原生生成 OpenAPI，接口契约做成快照测试 |
 | 存储 | SQLite + 本地数据目录 | 单机部署不需要独立的数据库进程 |
 | 任务执行 | 进程内单线程 worker | 任务量小，一次一个最简单，也天然控制了对平台和模型的请求频率 |
-| 抓取 | curl_cffi + lxml | Chrome 指纹 + 页面状态解析 |
+| 抓取 | curl_cffi + httpx + lxml | 小红书用 Chrome 指纹，公众号、X 和写作参考网页用 httpx，HTML 用 lxml 解析 |
 | 模型调用 | httpx | OpenAI 兼容接口，测试里用 `MockTransport` 做假模型 |
 | 图片 | Pillow + pillow-heif | 把模型不支持的格式转成 JPEG |
 | 依赖管理 | uv + `uv.lock` | 可复现、安装快 |
@@ -265,7 +282,8 @@ Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓
 
 - **所有接口都要 Bearer token**，包括 `/v1/health`；不接受放在 URL 参数里的 token，避免它出现在日志里。
 - `/docs`、`/redoc`、`/openapi.json` 默认关闭，契约以仓库里的 `openapi.json` 快照为准。
-- 模型 key、token 只存在 `secrets\settings.env`，小红书 cookie 只存在 `secrets\xiaohongshu-cookies.txt`；`secrets` 目录只有 SYSTEM 和 Administrators 能读。
+- 服务安装后，模型 key、搜索 key 和 token 放在 `secrets\settings.env`，小红书 cookie 放在 `secrets\xiaohongshu-cookies.txt`。只有 SYSTEM 和 Administrators 能读 `secrets` 目录。
+- 联网写作时，Tavily 收到检索词，文本模型收到提示词、旧标题和网页摘录。请避开敏感信息。
 - cookie 上传接口**只写不读**，`/v1/health` 最多报告 cookie 来源（`absent` / `guest` / `uploaded`）。
 - 采集的文件默认保留 30 天，到期自动清理；调用方也可以随时删除任务和文件。
 
@@ -275,6 +293,8 @@ Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓
 
 ### 分层总览
 
+图里以小红书笔记为例。公众号和 X 也走解析、采集和读图这条路。联网写作单独检索和抓取网页，和摘要共用文本模型。
+
 <p align="center">
   <img src="docs/assets/architecture.png" alt="Brew 整体架构：调用方经 HTTP + Bearer token 访问 /v1 接口层；同步的 resolve 直接调用小红书抓取；任务进入 SQLite 任务表，由进程内 worker 按 kind 分发给采集、读图和摘要；采集经小红书抓取层下载原图到本地文件，读图和摘要经模型客户端调用 opencode go 网关；右侧列出存储、可靠性和安全" width="100%">
 </p>
@@ -282,7 +302,7 @@ Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓
 ### 一条笔记怎么走
 
 ```text
-POST /v1/resolve（同步）        识别链接 → 抓一次页面 → 解析出类型、元数据、视频地址
+POST /v1/resolve（同步）        识别链接 → 抓取页面 → 解析出类型、元数据、视频地址
 POST /v1/jobs {kind: collect}   → queued
   └─ worker                     抓页面 → 解析 → 最多 4 并发下载原图和实况视频 → 记录文件
   └─ succeeded                  结果：正文、话题、作者、互动数、files[]；文件 30 天后清理
@@ -294,7 +314,9 @@ POST /v1/jobs {kind: summary, materials: [转写稿 / 正文 / 图上文字]}
   └─ succeeded                  结果：{type, markdown}
 ```
 
-视频笔记只解析出 `video_url`，不下载视频；调用方把它交给语音转写服务，转写稿再作为一份 `transcript` 材料交回 Brew 做摘要。
+小红书视频笔记和 X 视频帖只解析出 `video_url`，不下载视频。调用方把它交给语音转写服务，转写稿再作为一份 `transcript` 材料交回 Brew 做摘要。公众号的嵌入音视频只在正文里保留说明。
+
+联网写作可以直接提交 `essay`，依次选题、检索、抓网页、写作。结果里的 `markdown` 用 `[1]` 这样的编号标出引用，出处单列在 `references` 里。
 
 ### 关键设计
 
@@ -304,7 +326,7 @@ POST /v1/jobs {kind: summary, materials: [转写稿 / 正文 / 图上文字]}
 
 **② 抓取通过注入的 fetcher 完成**
 
-公众号和 X 请求通过可注入的 httpx 传输层发出，小红书通过应用工厂注入的 fetcher 抓取：生产用 `curl_cffi`，测试用本地样例页面。任何导入或测试路径都不会真的访问小红书，所以全部测试都能离线跑。
+公众号、X、搜索和网页请求通过可注入的 httpx 传输层发出，小红书通过应用工厂注入的 fetcher 抓取：生产用 `curl_cffi`，测试用本地样例页面。测试时连搜索结果和参考网页也用本地样例，全部测试都能离线跑。
 
 **③ 部分失败不拖累整体**
 
@@ -324,10 +346,16 @@ POST /v1/jobs {kind: summary, materials: [转写稿 / 正文 / 图上文字]}
 brew/
   api/          /v1 路由：health、jobs、files、resolve、cookies
   xhs/          小红书链接识别、页面抓取、状态解析、媒体地址、cookie（移植自 XHS-Downloader）
+  links.py      公众号和 X 链接的解析入口与配图下载
+  wechat.py     公众号正文和配图
+  xposts.py     X 帖子、长文和视频直链
   worker.py     进程内 worker，按 kind 分发任务
   collect.py    采集与下载
   vision.py     读图：格式转换、提示词、结果解析
   summary.py    类型判断与按类型的摘要提示词
+  essay.py      选题、写作与引用编号
+  search.py     用 Tavily 搜索候选链接
+  sources.py    抓取网页、提取正文和出处
   llm.py        OpenAI 兼容的模型客户端
   store.py      SQLite 任务表与文件表
   retention.py  过期文件清理
@@ -343,7 +371,8 @@ openapi.json    接口契约快照
 
 - **平台**：支持公众号文章、X 帖子和小红书（含 rednote.com）。只处理单条链接，主页、合集、搜索链接直接拒绝。
 - **依赖非公开页面**：解析依赖小红书网页里的页面状态，平台改版可能导致失效；登录墙和安全验证页只尝试一轮游客 cookie，仍被拦就报 `VIDEO_LOGIN_REQUIRED`，需要手动上传 cookie。
-- **视频**：只返回视频直链，不下载、不转写。直链的有效期还没完整测过（已知 1 小时 19 分钟内有效）。
+- **视频**：除实况图里的短视频外，只返回可用的直链，不下载、不转写。实测时长只针对上面 3 条小红书直链。
+- **联网写作**：只抓取能直连的公网 HTML 页面，重定向时逐跳检查地址。去重后可用网页少于 3 篇就报 `ESSAY_NOT_ENOUGH_SOURCES`。引用编号能和抓到的网页对上，文中的说法还要自己核实。
 - **评论**：不取评论。
 - **模型**：只支持 opencode go 网关的 OpenAI 兼容接口；读图模型必须支持图片输入。
 - **队列**：单 worker，一次只跑一个任务，没有优先级。
@@ -355,7 +384,6 @@ openapi.json    接口契约快照
 ## 路线图
 
 **近期**
-- **essay 任务**：联网检索，写带真实参考文献的短文；抓取拒绝内网和本机地址，重定向逐跳校验。
 - **视频直链时效**：补测 +6 小时、+24 小时的有效性，决定调用方要不要尽快取视频。
 
 **以后**
@@ -375,7 +403,7 @@ openapi.json    接口契约快照
 | `BREW_OPENCODE_API_KEY` | opencode go 的 API key |
 | `BREW_SEARCH_PROVIDER` | 默认且目前只支持 `tavily`，见[搜索选型](docs/adr/0001-essay-search.md) |
 | `BREW_SEARCH_API_KEY` | Tavily 搜索密钥，仅 `essay` 需要。未配置时其他任务照常使用 |
-| `BREW_SUMMARY_MODEL` / `BREW_VISION_MODEL` | 摘要模型 / 读图模型，默认 `deepseek-v4.1-flash` / `qwen-vl-max` |
+| `BREW_SUMMARY_MODEL` / `BREW_VISION_MODEL` | 摘要和写作模型 / 读图模型，默认 `deepseek-v4.1-flash` / `qwen-vl-max` |
 | `BREW_RETENTION_DAYS` | 采集文件保留天数，默认 30 |
 | `BREW_X_MIN_INTERVAL` | X 接口请求的最小间隔（秒），默认 6 |
 | `BREW_X_API_BASE` | FxTwitter 接口根地址，默认 `https://api.fxtwitter.com` |
@@ -384,13 +412,13 @@ openapi.json    接口契约快照
 | `BREW_WECHAT_MIN_INTERVAL` | 公众号页面请求的最小间隔（秒），默认 6 |
 | `BREW_XHS_MIN_INTERVAL` | 小红书页面请求的最小间隔（秒），默认 6 |
 
-真实环境变量优先，未设置时从 `secrets\settings.env` 读取。完整列表见 [deploy/README.md](deploy/README.md#环境变量)。
+真实环境变量优先。服务从 `secrets\settings.env` 读取其余配置，前台运行时可用 `BREW_SETTINGS_FILE` 指定配置文件。更多部署参数见 [deploy/README.md](deploy/README.md#环境变量)。
 
 ### 常用接口
 
 | 接口 | 用途 |
 | --- | --- |
-| `GET /v1/health` | 服务状态、模型可达性、队列长度、cookie 来源 |
+| `GET /v1/health` | 服务状态、部署的 commit、文本模型可达性、读图和搜索配置、队列长度、cookie 来源 |
 | `POST /v1/resolve` | 同步解析小红书、公众号或 X 链接 |
 | `POST /v1/jobs` | 提交 `summary` / `collect` / `read_images` / `essay` 任务 |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | 任务列表 / 任务状态 |

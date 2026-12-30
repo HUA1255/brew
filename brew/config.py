@@ -99,6 +99,13 @@ class Settings:
         ):
             raise RuntimeError("BREW_BUSINESS_TOKEN must be a distinct, nonempty Bearer token")
 
+    def is_sensitive_value(self, value: str) -> bool:
+        return bool(value) and value in {
+            self.api_token.strip(), self.business_token,
+            self.opencode_api_key.strip(), self.search_api_key.strip(),
+            self.host, self.trusted_ip,
+        }
+
     def allows_source(self, client: tuple[str, int] | None) -> bool:
         if self.access_mode == "token" or not client or not isinstance(client[0], str):
             return False

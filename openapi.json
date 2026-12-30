@@ -703,7 +703,7 @@
                 "type": "null"
               }
             ],
-            "description": "配置缺失不可重试：MODEL_NOT_CONFIGURED、SEARCH_NOT_CONFIGURED。可重试：SEARCH_UNREACHABLE、SEARCH_UNAUTHORIZED、SEARCH_RATE_LIMITED、ESSAY_NOT_ENOUGH_SOURCES（可用页面少于三篇）、ESSAY_NO_CITATIONS（没有有效引用）。模型错误沿用 MODEL_*。",
+            "description": "外发条件不匹配不可重试：DESTINATION_MISMATCH。配置缺失不可重试：MODEL_NOT_CONFIGURED、SEARCH_NOT_CONFIGURED。可重试：SEARCH_UNREACHABLE、SEARCH_UNAUTHORIZED、SEARCH_RATE_LIMITED、ESSAY_NOT_ENOUGH_SOURCES（可用页面少于三篇）、ESSAY_NO_CITATIONS（没有有效引用）。模型错误沿用 MODEL_*。",
             "title": "Error Code"
           },
           "id": {
@@ -1886,6 +1886,27 @@
             },
             "description": "Successful Response",
             "headers": {
+              "X-Brew-Search-Provider": {
+                "description": "搜索提供方，essay 必须同时指定文本模型。",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+                  "type": "string"
+                }
+              },
+              "X-Brew-Summary-Model": {
+                "description": "OpenCode Go 文本模型，适用于 summary 和 essay。",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+                  "type": "string"
+                }
+              },
+              "X-Brew-Vision-Model": {
+                "description": "OpenCode Go 视觉模型，适用于 read_images。",
+                "schema": {
+                  "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+                  "type": "string"
+                }
+              },
               "X-Node-Access-Mode": {
                 "description": "Active business access mode, independent of credentials sent.",
                 "required": true,
@@ -2039,6 +2060,38 @@
       },
       "post": {
         "operationId": "create_job_v1_jobs_post",
+        "parameters": [
+          {
+            "description": "OpenCode Go 文本模型，适用于 summary 和 essay。",
+            "in": "header",
+            "name": "X-Brew-Summary-Model",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "OpenCode Go 视觉模型，适用于 read_images。",
+            "in": "header",
+            "name": "X-Brew-Vision-Model",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "搜索提供方，essay 必须同时指定文本模型。",
+            "in": "header",
+            "name": "X-Brew-Search-Provider",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -2082,6 +2135,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "外发条件不完整、重复、无关或不匹配（DESTINATION_MISMATCH）。"
           },
           "422": {
             "content": {
@@ -2486,6 +2549,36 @@
               "title": "Job Id",
               "type": "string"
             }
+          },
+          {
+            "description": "OpenCode Go 文本模型，适用于 summary 和 essay。",
+            "in": "header",
+            "name": "X-Brew-Summary-Model",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "OpenCode Go 视觉模型，适用于 read_images。",
+            "in": "header",
+            "name": "X-Brew-Vision-Model",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+              "type": "string"
+            }
+          },
+          {
+            "description": "搜索提供方，essay 必须同时指定文本模型。",
+            "in": "header",
+            "name": "X-Brew-Search-Provider",
+            "required": false,
+            "schema": {
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}$",
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -2498,6 +2591,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "外发条件不完整、重复、无关或不匹配（DESTINATION_MISMATCH）。"
           },
           "422": {
             "content": {

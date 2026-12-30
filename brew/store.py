@@ -56,7 +56,10 @@ class JobStore(_StoreBase):
             self._conn.execute("SELECT 1").fetchone()
         return True
 
-    def create(self, kind: str, request: dict[str, Any]) -> Job:
+    def create(
+        self, kind: str, request: dict[str, Any], *,
+        destinations: dict[str, str] | None = None,
+    ) -> Job:
         now = utc_now()
         job_id = str(uuid.uuid4())
         with self._lock:
@@ -65,10 +68,13 @@ class JobStore(_StoreBase):
             self._conn.execute(
                 """
                 INSERT INTO jobs (id, kind, status, stage, progress, retryable,
-                                  request_json, created_at, updated_at)
-                VALUES (?, ?, 'queued', 'queued', 0.0, 0, ?, ?, ?)
+                                  request_json, destinations_json, created_at, updated_at)
+                VALUES (?, ?, 'queued', 'queued', 0.0, 0, ?, ?, ?, ?)
                 """,
-                (job_id, kind, json.dumps(request, ensure_ascii=False), now, now),
+                (
+                    job_id, kind, json.dumps(request, ensure_ascii=False),
+                    json.dumps(destinations) if destinations else None, now, now,
+                ),
             )
         job = self.get(job_id)
         assert job is not None
@@ -174,7 +180,9 @@ class JobStore(_StoreBase):
             )
         return cursor.rowcount > 0
 
-    def retry(self, job_id: str) -> Job | None:
+    def retry(
+        self, job_id: str, *, destinations: dict[str, str] | None = None,
+    ) -> Job | None:
         """Reset a failed retryable job to ``queued`` under the same id."""
         now = utc_now()
         with self._lock:
@@ -185,10 +193,11 @@ class JobStore(_StoreBase):
                 UPDATE jobs
                    SET status = 'queued', stage = 'queued', progress = 0.0,
                        error = NULL, error_code = NULL, retryable = 0,
-                       result_json = NULL, completed_at = NULL, updated_at = ?
+                       result_json = NULL, completed_at = NULL, updated_at = ?,
+                       destinations_json = COALESCE(destinations_json, ?)
                  WHERE id = ? AND status = 'failed' AND retryable = 1
                 """,
-                (now, job_id),
+                (now, json.dumps(destinations) if destinations else None, job_id),
             )
             if cursor.rowcount == 0:
                 return None

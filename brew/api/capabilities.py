@@ -5,6 +5,7 @@ from fastapi import APIRouter, Request, Response
 from brew import __version__
 from brew.api.schemas import Capability, CollectionRequirement, NodeManifest, SearchStage
 from brew.config import Settings
+from brew.destinations import HEADER_SCHEMAS, advertised
 
 router = APIRouter()
 PLATFORMS = ["xiaohongshu", "wechat", "x"]
@@ -16,6 +17,7 @@ PLATFORMS = ["xiaohongshu", "wechat", "x"]
     responses={
         200: {
             "headers": {
+                **HEADER_SCHEMAS,
                 "X-Node-Access-Mode": {
                     "description": "Active business access mode, independent of credentials sent.",
                     "required": True,
@@ -31,6 +33,7 @@ PLATFORMS = ["xiaohongshu", "wechat", "x"]
 def capabilities(request: Request, response: Response) -> NodeManifest:
     settings: Settings = request.app.state.settings
     response.headers["X-Node-Access-Mode"] = settings.access_mode
+    response.headers.update(advertised(settings))
     return NodeManifest(
         document="node.manifest",
         protocol=1,

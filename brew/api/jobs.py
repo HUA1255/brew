@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator
 from brew.api.files import FileMetadata
 from brew.api.schemas import NoteMetadata, WechatArticle, XPost
 from brew.auth import ADMIN_RESPONSES
+from brew.destinations import HEADER_SCHEMAS, conditions, require_match
 from brew.errors import ApiError, ErrorResponse
 from brew.jobs import SUPPORTED_KINDS, TERMINAL_STATUSES
 from brew.store import JobStore
@@ -19,7 +20,18 @@ from brew.vision import is_image
 
 router = APIRouter()
 
+CONDITION_PARAMETERS = {
+    "parameters": [
+        {"in": "header", "name": name, "required": False, **schema}
+        for name, schema in HEADER_SCHEMAS.items()
+    ]
+}
+
 CONFIGURATION_ERRORS = {
+    412: {
+        "model": ErrorResponse,
+        "description": "外发条件不完整、重复、无关或不匹配（DESTINATION_MISMATCH）。",
+    },
     503: {
         "model": ErrorResponse,
         "description": "模型或搜索未配置（MODEL_NOT_CONFIGURED / SEARCH_NOT_CONFIGURED）。",
@@ -123,6 +135,7 @@ class JobResponse(BaseModel):
     error: str | None
     error_code: str | None = Field(
         description=(
+            "外发条件不匹配不可重试：DESTINATION_MISMATCH。"
             "配置缺失不可重试：MODEL_NOT_CONFIGURED、SEARCH_NOT_CONFIGURED。可重试：SEARCH_UNREACHABLE、"
             "SEARCH_UNAUTHORIZED、SEARCH_RATE_LIMITED、ESSAY_NOT_ENOUGH_SOURCES"
             "（可用页面少于三篇）、ESSAY_NO_CITATIONS（没有有效引用）。模型错误沿用 MODEL_*。"
@@ -298,15 +311,18 @@ def _resolve_read_images(
 
 
 @router.post(
-    "/jobs", status_code=201, response_model=JobResponse, responses=CONFIGURATION_ERRORS
+    "/jobs", status_code=201, response_model=JobResponse, responses=CONFIGURATION_ERRORS,
+    openapi_extra=CONDITION_PARAMETERS,
 )
 def create_job(payload: JobRequest, request: Request) -> dict[str, Any]:
     store = _store(request)
+    pins = conditions(request.headers)
+    require_match(request.app.state.settings, payload.kind, pins)
     request.app.state.worker.require_configured(payload.kind)
     request_data = payload.model_dump(mode="json")
     if isinstance(payload, ReadImagesJobRequest):
         request_data = _resolve_read_images(payload, request)
-    job = store.create(payload.kind, request_data)
+    job = store.create(payload.kind, request_data, destinations=pins)
     request.app.state.worker.submit(job.id)
     return job.public()
 
@@ -367,15 +383,19 @@ def cancel_job(job_id: str, request: Request) -> dict[str, Any]:
 
 
 @router.post(
-    "/jobs/{job_id}/retry", response_model=JobResponse, responses=CONFIGURATION_ERRORS
+    "/jobs/{job_id}/retry", response_model=JobResponse, responses=CONFIGURATION_ERRORS,
+    openapi_extra=CONDITION_PARAMETERS,
 )
 def retry_job(job_id: str, request: Request) -> dict[str, Any]:
     store = _store(request)
     job = _get_or_404(store, job_id, "retry")
+    pins = conditions(request.headers)
+    require_match(request.app.state.settings, job.kind, job.destinations)
+    require_match(request.app.state.settings, job.kind, pins)
     if job.status != "failed" or not job.retryable:
         raise ApiError(409, RETRY_NOT_ALLOWED, "JOB_NOT_RETRYABLE", "retry")
     request.app.state.worker.require_configured(job.kind)
-    retried = store.retry(job_id)
+    retried = store.retry(job_id, destinations=pins)
     if retried is None:
         raise ApiError(409, RETRY_NOT_ALLOWED, "JOB_NOT_RETRYABLE", "retry")
     request.app.state.worker.submit(job_id)

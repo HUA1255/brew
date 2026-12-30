@@ -59,3 +59,7 @@ def connect(db_path: Path) -> sqlite3.Connection:
 
 def init_schema(connection: sqlite3.Connection) -> None:
     connection.executescript(SCHEMA)
+    # Existing and new databases both start with unrestricted legacy jobs.
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(jobs)")}
+    if "destinations_json" not in columns:
+        connection.execute("ALTER TABLE jobs ADD COLUMN destinations_json TEXT")

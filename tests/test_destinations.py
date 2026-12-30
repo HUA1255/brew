@@ -36,6 +36,10 @@ def test_advertise_only_safe_configured_destinations(start, settings, fake_model
     {"summary_model": "https://example.org", "vision_model": "a" * 129},
     {"summary_model": "go-key-1", "vision_model": "invalid name"},
     {"summary_model": "192.0.2.1", "vision_model": "localhost:1234"},
+    {"summary_model": "example.org.:443/v1", "vision_model": "intranet:8080/v1"},
+    {"summary_model": "example.org.", "vision_model": "192.0.2.1./v1"},
+    {"summary_model": "example.xn--p1ai/v1", "vision_model": "2001:db8::1/v1"},
+    {"summary_model": "Org/go-key-1", "vision_model": "Org/sk-example"},
 ])
 def test_omit_unavailable_or_unsafe_model_headers(start, settings, overrides):
     configured = replace(settings, **({"opencode_base": OFFICIAL} | overrides))
@@ -47,6 +51,24 @@ def test_omit_unavailable_or_unsafe_model_headers(start, settings, overrides):
 @pytest.fixture
 def ready(settings):
     return replace(settings, opencode_base=OFFICIAL, search_api_key="example")
+
+
+def test_accept_namespaced_model_with_version_tag(start, ready):
+    model = "Org/A:3.0_v1"
+    with start(app_settings=replace(ready, summary_model=model)) as client:
+        response = client.post("/v1/jobs", headers={**AUTH, TEXT: model}, json=SUMMARY)
+        assert response.status_code == 201
+        assert wait_terminal(client, response.json()["id"])["status"] == "succeeded"
+
+
+@pytest.mark.parametrize("model", ["example.org.:443/v1", "intranet:8080/v1"])
+def test_reject_address_as_model_condition(start, ready, fake_model, model):
+    with start(app_settings=replace(ready, summary_model=model)) as client:
+        response = client.post("/v1/jobs", headers={**AUTH, TEXT: model}, json=SUMMARY)
+        assert response.status_code == 412
+        assert model not in response.text
+        assert client.get("/v1/jobs", headers=AUTH).json()["total"] == 0
+    assert not fake_model.requests
 
 
 def test_reject_before_creating_jobs(start, ready, fake_model, fake_fetcher):

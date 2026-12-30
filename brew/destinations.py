@@ -17,20 +17,22 @@ IDENTIFIER = r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}"
 def _safe_name(value: str, settings: Settings) -> bool:
     if not re.fullmatch(IDENTIFIER, value) or "://" in value:
         return False
-    if value in {
-        settings.api_token.strip(), settings.business_token,
-        settings.opencode_api_key.strip(), settings.search_api_key.strip(),
-        settings.host, settings.trusted_ip,
-    } or value.lower().startswith(("sk-", "tvly-", "ghp_", "github_pat_")):
+    for part in {value, *re.split(r"[/:]", value)}:
+        if settings.is_sensitive_value(part) or part.lower().startswith(
+            ("sk-", "tvly-", "ghp_", "github_pat_")
+        ):
+            return False
+    # A numeric tag in the first segment is indistinguishable from a port.
+    # Tags after a namespace slash (Org/A:3.0_v1) remain model identifiers.
+    host, colon, tag = value.partition("/")[0].partition(":")
+    if host.endswith(".") or (colon and (not tag or tag.isdigit() or ":" in tag)):
         return False
-    # Reject address-shaped identifiers, including bare hosts with a port.
-    host = value.split("/", 1)[0]
-    if host.count(":") == 1:
-        host = host.split(":", 1)[0]
     try:
         ip_address(host)
     except ValueError:
-        return not re.fullmatch(r"localhost|.+\.[a-z]{2,}", host, re.IGNORECASE)
+        return not re.fullmatch(
+            r"localhost|.+\.(?:[a-z]{2,}|xn--[a-z0-9-]+)", host, re.IGNORECASE
+        )
     return False
 
 

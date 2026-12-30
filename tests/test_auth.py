@@ -143,18 +143,6 @@ def test_business_token_can_submit_but_cannot_change_cookie(start, settings):
         }
 
 
-@pytest.mark.parametrize("method,path", ROUTES)
-def test_business_access_by_route(start, settings, method, path):
-    headers = {**BUSINESS, "X-Forwarded-For": "127.0.0.1", "X-Role": "admin"}
-    with start(app_settings=replace(settings, business_token="example-business")) as client:
-        response = client.request(method, path, headers=headers)
-        if method in {"PUT", "DELETE"} or path.endswith("/cancel"):
-            assert response.status_code == 403
-            assert response.json()["error_code"] == "AUTH_FORBIDDEN"
-        else:
-            assert response.status_code in {200, 404, 422}
-
-
 @pytest.mark.parametrize(
     "values",
     [
@@ -195,16 +183,24 @@ def test_forwarding_headers_cannot_replace_authentication(start):
 
 
 @pytest.mark.parametrize("mode,ip", [
+    ("token", "192.0.2.2"),
     ("local", "127.0.0.1"),
     ("trusted_network", "2001:db8::1"),
 ])
 @pytest.mark.parametrize("method,path", ROUTES)
-def test_source_gets_business_access_only(start, settings, mode, ip, method, path):
-    policy = replace(settings, access_mode=mode, trusted_ip="2001:db8:0::1")
+def test_business_access_by_route(start, settings, mode, ip, method, path):
+    policy = replace(
+        settings, access_mode=mode, trusted_ip="2001:db8:0::1",
+        business_token="example-business",
+    )
+    headers = {"X-Forwarded-For": "127.0.0.1", "X-Role": "admin"}
+    if mode == "token":
+        headers.update(BUSINESS)
     with start(app_settings=policy, client_address=(ip, 50000)) as client:
-        response = client.request(method, path)
+        response = client.request(method, path, headers=headers)
         if method in {"PUT", "DELETE"} or path.endswith("/cancel"):
             assert response.status_code == 403
+            assert response.json()["error_code"] == "AUTH_FORBIDDEN"
         else:
             assert response.status_code in {200, 404, 422}
 

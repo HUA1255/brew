@@ -415,7 +415,7 @@ openapi.json    接口契约快照
 | `BREW_WECHAT_MIN_INTERVAL` | 公众号页面请求的最小间隔（秒），默认 6 |
 | `BREW_XHS_MIN_INTERVAL` | 小红书页面请求的最小间隔（秒），默认 6 |
 
-真实环境变量优先。服务从 `secrets\settings.env` 读取其余配置，前台运行时可用 `BREW_SETTINGS_FILE` 指定配置文件。更多部署参数见 [deploy/README.md](deploy/README.md#环境变量)。
+前台运行时环境变量优先。安装器生成的服务只从配置文件读取访问模式和受信来源。服务从 `secrets\settings.env` 读取其余配置，前台运行时可用 `BREW_SETTINGS_FILE` 指定配置文件。更多部署参数见 [deploy/README.md](deploy/README.md#环境变量)。
 
 ### 常用接口
 

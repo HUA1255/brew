@@ -94,15 +94,16 @@ class BearerAuthMiddleware:
             await response(scope, receive, send)
             return
 
-        await self._business(scope, receive, send)
-
-    async def _business(self, scope, receive, send):
         if self.settings.access_mode != "token" and not self.settings.allows_source(scope.get("client")):
             response = error_response(
                 403, "Business access requires an approved source", "AUTH_FORBIDDEN", "auth"
             )
             await response(scope, receive, send)
             return
+
+        await self._business(scope, receive, send)
+
+    async def _business(self, scope, receive, send):
         if not _business_allowed(scope):
             response = error_response(
                 403, "Administrative access required", "AUTH_FORBIDDEN", "auth"

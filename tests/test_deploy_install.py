@@ -415,6 +415,7 @@ def test_rendered_service_xml_has_settings_path_and_no_secrets(tmp_path: Path) -
     root = ElementTree.fromstring(text)
     env = {element.get("name"): element.get("value") for element in root.findall("env")}
     assert env["BREW_SETTINGS_FILE"] == settings_path
+    assert env["BREW_MANAGED_SERVICE"] == "1"
     assert env["PYTHONUTF8"] == "1"
     assert env["PYTHONIOENCODING"] == "utf-8"
     assert "BREW_API_TOKEN" not in env
@@ -512,3 +513,57 @@ def test_explicit_trust_does_not_print_source_or_modify_settings(tmp_path):
     assert "BREW_ACCESS_MODE=trusted_network" in output
     assert "192.0.2.5" not in output
     assert cfg.read_text() == "BREW_ACCESS_MODE=token\n"
+
+
+@requires_windows
+@pytest.mark.parametrize("key", ["BREW_DATA_DIR", "BREW_SECRETS_DIR", "BREW_LOG_DIR"])
+def test_rollback_refuses_to_reset_custom_layout_before_stop(tmp_path, key):
+    cfg = tmp_path / "settings.example"
+    original = f"BREW_ACCESS_MODE=local\nBREW_HOST=::1\n{key}={tmp_path / 'custom'}\n"
+    cfg.write_text(original, encoding="utf-8")
+    result = _run_dry_run(
+        "-Root", str(tmp_path / "root"), "-SettingsPath", str(cfg), "-AccessMode", "token",
+    )
+    output = _combined_output(result)
+    assert result.returncode != 0
+    assert key in output
+    assert "Stopping a previously installed service" not in output
+    assert cfg.read_text(encoding="utf-8") == original
+
+
+@requires_windows
+@pytest.mark.parametrize("change", ["rotate", "create", "remove", "keep", "new"])
+def test_install_only_writes_unchanged_settings(tmp_path, change):
+    cfg = tmp_path / "settings.example"
+    if change not in {"create", "new"}:
+        cfg.write_text("BREW_API_TOKEN=sample-old", encoding="utf-8")
+    command = """
+        $ErrorActionPreference = 'Stop'
+        . ./deploy/settings-file.ps1
+        $path = $env:TEST_FILE
+        $snapshot = Read-EnvFile -Path $path
+        $values = $snapshot.Values
+        $values['BREW_ACCESS_MODE'] = 'token'
+        if ($env:CHANGE -in 'rotate','create') {
+            [IO.File]::WriteAllText($path, 'BREW_API_TOKEN=sample-new')
+        }
+        if ($env:CHANGE -eq 'remove') { [IO.File]::Delete($path) }
+        Write-EnvFile -Path $path -Snapshot $snapshot
+    """
+    result = subprocess.run(
+        [_require_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+         "Bypass", "-Command", command],
+        cwd=REPO_ROOT, env=dict(_clean_environment(), TEST_FILE=str(cfg), CHANGE=change),
+        capture_output=True, timeout=30,
+    )
+    if change in {"keep", "new"}:
+        assert result.returncode == 0, result.stderr
+        assert "BREW_ACCESS_MODE=token" in cfg.read_text()
+        if change == "keep":
+            assert "BREW_API_TOKEN=sample-old" in cfg.read_text()
+    else:
+        assert result.returncode != 0
+        if change == "remove":
+            assert not cfg.exists()
+        else:
+            assert cfg.read_text() == "BREW_API_TOKEN=sample-new"

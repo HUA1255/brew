@@ -212,3 +212,23 @@ def test_invalid_access_policy_stops_startup(monkeypatch, tmp_path, mode, host, 
         monkeypatch.setenv("BREW_TRUSTED_IP", peer)
     with pytest.raises(RuntimeError, match="BREW_"):
         Settings.from_env()
+
+
+@pytest.mark.parametrize("mode", ["token", "trusted_network"])
+def test_service_access_settings_survive_inherited_environment(monkeypatch, tmp_path, mode):
+    _clear_brew_env(monkeypatch)
+    file = tmp_path / "settings.example"
+    file.write_text(
+        "BREW_API_TOKEN=example\nBREW_DATA_DIR=data\n"
+        f"BREW_ACCESS_MODE={mode}\nBREW_TRUSTED_IP=192.0.2.3\n"
+    )
+    monkeypatch.setenv("BREW_SETTINGS_FILE", str(file))
+    monkeypatch.setenv("BREW_ACCESS_MODE", "trusted_network")
+    monkeypatch.setenv("BREW_TRUSTED_IP", "192.0.2.4")
+    assert Settings.from_env().allows_source(("192.0.2.4", 80))
+
+    monkeypatch.setenv("BREW_MANAGED_SERVICE", "1")
+    policy = Settings.from_env()
+    assert policy.access_mode == mode
+    assert not policy.allows_source(("192.0.2.4", 80))
+    assert policy.allows_source(("192.0.2.3", 80)) == (mode == "trusted_network")

@@ -114,6 +114,10 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 
 访问模式、受信来源、监听地址、端口、模型、网关、保留期和间隔的优先级：**命令行参数 > 已有 `settings.env` > 内置默认值**。升级时不传这些参数就保留文件里的现有值；`-DryRun` 不打印受信来源和令牌值。
 
+安装器只支持固定目录布局。已有根目录、数据、密钥或日志目录与目标布局冲突时，预检在停止服务前退出。请核对根目录参数与配置文件，自定义布局请使用手动部署。
+
+预检后若配置文件被创建、修改或删除，写入时会中止安装，保留当前文件状态。此时旧服务可能已停止，请核对改动后重新运行安装器。
+
 安装脚本按顺序做这些事：
 
 1. 预检 uv、git、管理员权限、`-AppSource` 与根目录是否安全（不装到盘根、源目录和安装目录不互相嵌套），并对 BeeBox 的端口/根目录/服务名给出冲突告警；端口已被其他进程监听且没有同名服务时，安装前直接报错并提示换 `-Port`（DryRun 只告警）。
@@ -123,7 +127,7 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 5. 在 `<root>\app` 里以 `UV_PROJECT_ENVIRONMENT=<root>\venv` 运行 `uv sync --frozen`，解释器为 `<root>\venv\Scripts\python.exe`。
 6. 合并预检时读取的 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；模型、网关、保留期和间隔按参数 > 文件 > 默认值取值；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
 7. 把 `secrets` 目录 ACL 收紧到 SYSTEM + Administrators。
-8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量只注入 `BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
+8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量注入 `BREW_MANAGED_SERVICE=1`、`BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
 9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。
 
 ### 启用联网写作
@@ -171,11 +175,13 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 - `settings.env` 是给进程用的环境配置，不是 cookie 仓库；cookie 单独放 `xiaohongshu-cookies.txt`，避免更新 cookie 需要重启。
 - 两个文件都在 `secrets` 下，ACL 只允许 SYSTEM 和 Administrators。
 - 所有凭证接口只写不读：任何 HTTP 响应、日志、错误、OpenAPI 或文件元数据都不会返回 token、模型 key、cookie 内容。`/v1/health` 最多报告 cookie 来源（`absent|guest|uploaded`）。
-- `secrets\winsw\BrewService.xml` 只含非机密路径：它把 `BREW_SETTINGS_FILE` 指向 `secrets\settings.env`，自身不含 token 或模型 key；token/key 的唯一副本在 settings 文件里。
+- `secrets\winsw\BrewService.xml` 只含非机密配置：它把 `BREW_SETTINGS_FILE` 指向 `secrets\settings.env`，自身不含 token 或模型 key；token/key 的唯一副本在 settings 文件里。
 
 ## 环境变量
 
-真实环境变量优先；未设置时从 `BREW_SETTINGS_FILE` 或 `%BREW_ROOT%\secrets\settings.env` 读取。
+安装器生成的服务通过 `BREW_MANAGED_SERVICE=1` 固定访问策略。`BREW_ACCESS_MODE` 和 `BREW_TRUSTED_IP` 只从配置文件读取，回退到 Token 后不会继承系统环境里的免密设置。旧版服务需要重新运行安装器以更新服务定义。
+
+前台运行及服务的其他设置仍然以真实环境变量为先，未设置时从 `BREW_SETTINGS_FILE` 或 `%BREW_ROOT%\secrets\settings.env` 读取。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|

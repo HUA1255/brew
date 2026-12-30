@@ -132,7 +132,12 @@ class Settings:
             if root:
                 values = _read_env_file(Path(root) / "secrets" / "settings.env")
 
+        managed = os.environ.get("BREW_MANAGED_SERVICE") == "1"
+
         def get(name: str, default: str | None = None) -> str | None:
+            # WinSW must honor the installer's policy even after a rollback.
+            if managed and name in ("BREW_ACCESS_MODE", "BREW_TRUSTED_IP"):
+                return values.get(name, default)
             if name in os.environ:
                 return os.environ[name]
             if name in values:

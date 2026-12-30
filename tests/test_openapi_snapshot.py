@@ -84,6 +84,7 @@ def test_documented_routes():
     }
     assert observations == {
         ("GET", "/v1/health"),
+        ("GET", "/v1/capabilities"),
         ("POST", "/v1/jobs"),
         ("GET", "/v1/jobs"),
         ("GET", "/v1/jobs/{job_id}"),

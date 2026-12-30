@@ -39,6 +39,16 @@ class _StoreBase:
 
 
 class JobStore(_StoreBase):
+    def __init__(self, db_path: Path):
+        super().__init__(db_path)
+        # Bind identity to the persisted jobs, including on in-place upgrades.
+        self._conn.execute(
+            "INSERT OR IGNORE INTO node_identity VALUES (1, ?)", (str(uuid.uuid4()),)
+        )
+        self.instance_id = self._conn.execute(
+            "SELECT instance_id FROM node_identity WHERE singleton = 1"
+        ).fetchone()["instance_id"]
+
     def ping(self) -> bool:
         with self._lock:
             if self._closed:

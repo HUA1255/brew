@@ -10,6 +10,7 @@ from helpers import AUTH, TOKEN, UNKNOWN_JOB_ID
 
 ROUTES = [
     ("GET", "/v1/health"),
+    ("GET", "/v1/capabilities"),
     ("POST", "/v1/resolve"),
     ("POST", "/v1/jobs"),
     ("GET", "/v1/jobs"),

@@ -32,6 +32,117 @@
         "title": "Background",
         "type": "object"
       },
+      "Capability": {
+        "properties": {
+          "accepts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accepts",
+            "type": "array"
+          },
+          "binding": {
+            "title": "Binding",
+            "type": "string"
+          },
+          "data_use": {
+            "items": {
+              "enum": [
+                "external_site",
+                "external_text_model",
+                "external_vision_model",
+                "external_search"
+              ],
+              "type": "string"
+            },
+            "title": "Data Use",
+            "type": "array"
+          },
+          "execution": {
+            "enum": [
+              "sync",
+              "job"
+            ],
+            "title": "Execution",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "major": {
+            "const": 1,
+            "title": "Major",
+            "type": "integer"
+          },
+          "platforms": {
+            "anyOf": [
+              {
+                "items": {
+                  "enum": [
+                    "xiaohongshu",
+                    "wechat",
+                    "x"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Platforms"
+          },
+          "produces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Produces",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          },
+          "requires": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/CollectionRequirement"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requires"
+          },
+          "search": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SearchStage"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "major",
+          "binding",
+          "accepts",
+          "produces",
+          "execution",
+          "data_use",
+          "ready"
+        ],
+        "title": "Capability",
+        "type": "object"
+      },
       "CollectJobRequest": {
         "additionalProperties": false,
         "properties": {
@@ -183,6 +294,26 @@
           "files"
         ],
         "title": "CollectResult",
+        "type": "object"
+      },
+      "CollectionRequirement": {
+        "properties": {
+          "capability": {
+            "const": "content.collect",
+            "title": "Capability",
+            "type": "string"
+          },
+          "placement": {
+            "const": "same_instance",
+            "title": "Placement",
+            "type": "string"
+          }
+        },
+        "required": [
+          "capability",
+          "placement"
+        ],
+        "title": "CollectionRequirement",
         "type": "object"
       },
       "CookieUploadRequest": {
@@ -695,6 +826,55 @@
         "title": "ModelHealth",
         "type": "object"
       },
+      "NodeManifest": {
+        "properties": {
+          "capabilities": {
+            "items": {
+              "$ref": "#/components/schemas/Capability"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "document": {
+            "const": "node.manifest",
+            "title": "Document",
+            "type": "string"
+          },
+          "instance_id": {
+            "title": "Instance Id",
+            "type": "string"
+          },
+          "product": {
+            "const": "brew",
+            "title": "Product",
+            "type": "string"
+          },
+          "product_version": {
+            "title": "Product Version",
+            "type": "string"
+          },
+          "protocol": {
+            "const": 1,
+            "title": "Protocol",
+            "type": "integer"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "document",
+          "protocol",
+          "instance_id",
+          "product",
+          "product_version",
+          "revision",
+          "capabilities"
+        ],
+        "title": "NodeManifest",
+        "type": "object"
+      },
       "NoteCounts": {
         "properties": {
           "collected": {
@@ -992,6 +1172,35 @@
           "provider"
         ],
         "title": "SearchHealth",
+        "type": "object"
+      },
+      "SearchStage": {
+        "properties": {
+          "accepts": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Accepts",
+            "type": "array"
+          },
+          "produces": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Produces",
+            "type": "array"
+          },
+          "ready": {
+            "title": "Ready",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "accepts",
+          "produces",
+          "ready"
+        ],
+        "title": "SearchStage",
         "type": "object"
       },
       "SummaryJobRequest": {
@@ -1663,6 +1872,32 @@
   },
   "openapi": "3.1.0",
   "paths": {
+    "/v1/capabilities": {
+      "get": {
+        "operationId": "capabilities_v1_capabilities_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeManifest"
+                }
+              }
+            },
+            "description": "Successful Response"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Capabilities",
+        "tags": [
+          "capabilities"
+        ]
+      }
+    },
     "/v1/health": {
       "get": {
         "operationId": "health_v1_health_get",

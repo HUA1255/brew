@@ -1,4 +1,4 @@
-"""Shared response models for resolved links.
+"""Shared response models for resolved links and the capability manifest.
 
 ``POST /v1/resolve`` and the ``collect`` job result expose the same note
 metadata, so both contracts build on these models.
@@ -67,3 +67,40 @@ class XPost(XQuote):
     video_url: str | None
     quote: XQuote | None
     counts: XCounts
+
+
+class CollectionRequirement(BaseModel):
+    capability: Literal["content.collect"]
+    placement: Literal["same_instance"]
+
+
+class SearchStage(BaseModel):
+    accepts: list[str]
+    produces: list[str]
+    ready: bool
+
+
+class Capability(BaseModel):
+    id: str
+    major: Literal[1]
+    binding: str
+    accepts: list[str]
+    produces: list[str]
+    execution: Literal["sync", "job"]
+    data_use: list[Literal[
+        "external_site", "external_text_model", "external_vision_model", "external_search"
+    ]]
+    ready: bool
+    platforms: list[Literal["xiaohongshu", "wechat", "x"]] | None = None
+    requires: list[CollectionRequirement] | None = None
+    search: SearchStage | None = None
+
+
+class NodeManifest(BaseModel):
+    document: Literal["node.manifest"]
+    protocol: Literal[1]
+    instance_id: str
+    product: Literal["brew"]
+    product_version: str
+    revision: int
+    capabilities: list[Capability]

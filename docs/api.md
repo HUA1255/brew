@@ -8,7 +8,7 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 
 | 操作 | 业务令牌 | 全权令牌 |
 |---|---|---|
-| 健康、解析、提交、列表、状态、结果和重试 | 允许 | 允许 |
+| 健康、能力清单、解析、提交、列表、状态、结果和重试 | 允许 | 允许 |
 | 文件列表与下载 | 允许 | 允许 |
 | 上传 Cookie | 拒绝 | 允许 |
 | 取消任务、删除任务或文件 | 拒绝 | 允许 |
@@ -20,6 +20,7 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 ## 接口一览
 
 - `GET /v1/health`：服务就绪、模型可达性、搜索配置、队列。
+- `GET /v1/capabilities`：能力清单、配置就绪状态和外发类别。
 - `POST /v1/jobs`：提交任务，返回 `201` 和任务对象。
 - `GET /v1/jobs`：列表，支持 `status`、`kind`、`limit`、`offset`。
 - `GET /v1/jobs/{id}`：任务状态（`queued` / `running` / `succeeded` / `failed` / `cancelled`）。
@@ -252,13 +253,14 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 
 同一平台的页面请求之间至少间隔 `BREW_XHS_MIN_INTERVAL` 秒（包括游客 cookie 升级时对首页的请求）。媒体 CDN 下载最多 4 并发，不额外 sleep。验证页/登录页最多触发一轮 cookie 升级：请求首页拿游客 cookie，然后重试原链接一次；第二次仍被拦就直接返回 `VIDEO_LOGIN_REQUIRED`，绝不循环。页面抓取通过应用工厂注入的 fetcher 完成（生产使用 `curl_cffi` 的 Chrome 指纹；测试使用本地样例页面）。
 
-## 拟议的能力清单（仅供离线校验）
+## 能力清单
 
-[`GET /v1/capabilities` 合成响应](../tests/samples/capabilities/manifest.json) 描述内容节点会处理的材料。当前版本没有这个路由，现有接口和鉴权不变。
+[`GET /v1/capabilities` 合成响应](../tests/samples/capabilities/manifest.json) 描述内容节点会处理的材料。查询只读取本地配置和实例标识，不探测模型、平台或搜索服务，也不返回登录状态或凭据。
 
 - 只接受 `document=node.manifest`、协议 `protocol=1` 和已知能力主版本 `major=1`。调用方按已知 `binding` 选择适配器，不能把它当作请求地址。
-- `instance_id` 由安装时生成并持久化的标识提供，重启后沿用。这里虚构为 `content-b`。`product_version` 对应健康响应的 `version`（来自 `brew.__version__`），样例取 `1.0.0`。
-- `revision` 是该实例静态声明的单调版本，示例取 12。排队、健康和各项 `ready` 的变化不递增版本。`ready` 只表示当前能否接这类工作，不保证某次请求成功。
+- `instance_id` 在首次打开任务库时生成并保存在库中，重启或升级后沿用。新建独立实例应使用新任务库，复制数据库会复制标识。这里虚构为 `content-b`。`product_version` 对应健康响应的 `version`（来自 `brew.__version__`），样例取 `1.0.0`。
+- `revision` 是该实例静态声明的单调版本，本版为 1，合成示例取 12。排队、健康和各项 `ready` 的变化不递增版本。`ready` 只表示当前能否接这类工作，不保证某次请求成功。
+- `platforms` 列出解析和采集支持的 `xiaohongshu`、`wechat` 和 `x`，不保证某篇内容可访问。公众号采集优先复用原链接。
 - `accepts` 和 `produces` 列出可能的材料类型。例如媒体直链仅在有视频时返回。必填项与数量仍按各业务接口约定。
 
 | 能力 | 现有操作和就绪条件 | 数据去向 |
@@ -269,20 +271,21 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 | `image.read` | `read_images` 需视觉模型，示例未就绪 | `external_vision_model` 收到选中的图片 |
 | `research.essay` | `essay` 内部执行联网搜索，需要文本模型和搜索配置。示例缺少搜索配置，无独立搜索路由 | `external_search` 收到检索词，`external_site` 收到网页请求，`external_text_model` 收到提示、旧标题和摘录 |
 
-拟议的 `search` 字段只描述 `research.essay` 的内部检索阶段。它接收检索词（`search.query`），输出待抓取的候选链接（`link.url`）。`search.ready` 只表示搜索配置就绪，不保证外部服务可用。该阶段没有独立的 `binding`，不能单独派单。两份示例中，摘要和短文共享文本模型。默认示例有文本模型但缺搜索配置，无模型示例有搜索配置但缺文本模型，两种情况下短文都未就绪。
+清单的 `search` 字段只描述 `research.essay` 的内部检索阶段。它接收检索词（`search.query`），输出待抓取的候选链接（`link.url`）。`search.ready` 只表示搜索配置就绪，不保证外部服务可用。该阶段没有独立的 `binding`，不能单独派单。两份示例中，摘要和短文共享文本模型。默认示例有文本模型但缺搜索配置，无模型示例有搜索配置但缺文本模型，两种情况下短文都未就绪。
 
-读图依赖同一实例的采集（`same_instance`）。调用方从 `collection.ref` 核对采集实例，再把采集任务号作为 `source_job_id` 提交。即使任务号相同，也拒绝跨实例读图。
+读图依赖同一实例的采集（`same_instance`）。调用方从 `collection.ref` 核对采集实例，再把采集任务号作为 `source_job_id` 提交。旧接口不传实例标识，即使任务号相同，调用方也必须拒绝跨实例读图。
 
 清单只描述业务能力。`GET /v1/health` 属于诊断，服务就绪、文本模型可达、视觉模型和搜索已配置是不同信号。文件列表与下载是独立的读取操作。上传 Cookie 属于凭据更新，取消任务会中止工作，删除任务或文件属于破坏性管理操作。不能从业务能力推定这些操作的权限。
 
 ### 复现边界情况
 
 - [无模型配置](../tests/samples/capabilities/no_models.json)只保留解析和采集就绪。即使单独配置了搜索，联网写作仍需要文本模型。
+- 无配图时，采集结果 `result.files` 为空，可跳过读图。若原本有图片，不能只看当前文件列表推断无配图。
 - [部分读图失败](../tests/samples/capabilities/partial_read.json)是现有任务结果。整体成功时仍需逐图检查错误，摘要材料只包含成功内容。
-- [附件不完整](../tests/samples/capabilities/incomplete_attachments.json)将采集时保存的必需文件编号与当前文件列表 `listing` 对照。这里只有 `listing` 是接口响应。第二份附件缺失，即使列表总数吻合也不能确认完整。确实无需图片时，必需文件集合为空。
+- [附件不完整](../tests/samples/capabilities/incomplete_attachments.json)将采集时保存的必需文件编号与当前文件列表 `listing` 对照。这里只有 `listing` 是接口响应。第二份附件缺失，即使列表总数吻合也不能确认完整。先从 `result.files` 保存必需图片编号，排除视频。核对当前列表后显式传入 `file_ids`，省略或传空列表只会读取当前存在的所有图片。下载时仍需核对文件内容。
 
 在已安装开发依赖的仓库根目录运行以下测试，使用合成数据和模拟服务，无需真实账号或联网。
 
 ```sh
-python -m pytest -q tests/test_capabilities.py tests/test_openapi_snapshot.py
+python -m pytest -q tests/test_capabilities.py tests/test_openapi_snapshot.py tests/test_collect.py tests/test_read_images.py
 ```

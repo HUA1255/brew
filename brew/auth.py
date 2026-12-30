@@ -102,6 +102,7 @@ class BearerAuthMiddleware:
 # Only these exact method and path combinations can use limited credentials.
 _BUSINESS = (
     ("GET", "/v1/health"),
+    ("GET", "/v1/capabilities"),
     ("POST", "/v1/resolve"),
     ("POST", "/v1/jobs"),
     ("GET", "/v1/jobs"),

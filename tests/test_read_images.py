@@ -663,6 +663,23 @@ def test_video_file_is_not_readable(start, fake_fetcher):
     assert response.json()["stage"] == "validation"
 
 
+def test_incomplete_listing_preserves_original_collection_and_missing_id(start, fake_fetcher):
+    with start() as client:
+        collect, files = collect_images(client, fake_fetcher)
+        base = f"/v1/jobs/{collect['id']}"
+        missing = files[1]["id"]
+        assert client.delete(f"{base}/files/{missing}", headers=AUTH).status_code == 204
+
+        original = client.get(f"{base}/result", headers=AUTH).json()["result"]["files"]
+        current = client.get(f"{base}/files", headers=AUTH).json()
+        required = [item["id"] for item in original]
+        assert current["total"] == len(current["items"]) == 2
+        assert set(required) - {item["id"] for item in current["items"]} == {missing}
+        response = submit_read(client, collect["id"], file_ids=required)
+        assert response.status_code == 404
+        assert response.json()["error_code"] == "FILE_NOT_FOUND"
+
+
 def test_deleted_images_leave_nothing_to_read(start, fake_fetcher):
     with start() as client:
         collect, files = collect_images(client, fake_fetcher)

@@ -1,12 +1,15 @@
-"""Offline examples for the proposed capability manifest."""
+"""Offline examples for the capability manifest."""
 
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
 
+import brew
 from brew.api.files import FileListResponse
 from brew.api.jobs import ReadImagesJobRequest, ReadImagesJobResult
+from helpers import AUTH
 
 SAMPLES = Path(__file__).parent / "samples" / "capabilities"
 
@@ -187,3 +190,60 @@ def test_materials_and_data_use(capability, inputs, outputs, destinations):
     assert set(item["accepts"]) == inputs
     assert set(item["produces"]) == outputs
     assert set(item["data_use"]) == destinations
+
+
+def test_manifest_matches_sample_with_only_text_model(start, settings):
+    with start(app_settings=replace(settings, vision_model="")) as client:
+        response = client.get("/v1/capabilities", headers=AUTH)
+        assert response.status_code == 200
+        manifest = response.json()
+    expected = sample("manifest")
+    expected["product_version"] = brew.__version__
+    expected["instance_id"] = manifest["instance_id"]
+    expected["revision"] = 1
+    assert manifest == expected
+
+
+@pytest.mark.parametrize(
+    "overrides, summary, vision, search, essay",
+    [
+        ({"opencode_api_key": ""}, False, False, False, False),
+        ({"opencode_api_key": "", "search_api_key": "example"}, False, False, True, False),
+        ({"summary_model": ""}, False, True, False, False),
+        ({"vision_model": ""}, True, False, False, False),
+        ({"search_api_key": "example"}, True, True, True, True),
+        ({"search_api_key": "example", "search_provider": "other"}, True, True, False, False),
+    ],
+)
+def test_manifest_tracks_independent_dependencies(
+    start, settings, overrides, summary, vision, search, essay, fake_model, fake_fetcher
+):
+    with start(app_settings=replace(settings, **overrides)) as client:
+        manifest = client.get("/v1/capabilities", headers=AUTH).json()
+    items = {item["id"]: item for item in manifest["capabilities"]}
+    assert items["link.resolve"]["ready"] is True
+    assert items["content.collect"]["ready"] is True
+    assert items["image.read"]["ready"] is vision
+    assert items["text.summarize"]["ready"] is summary
+    assert items["research.essay"]["search"]["ready"] is search
+    assert items["research.essay"]["ready"] is essay
+    assert fake_model.requests == []
+    assert fake_fetcher.calls == []
+
+
+def test_manifest_identity_follows_job_database_across_restarts(start, settings):
+    with start() as client:
+        first = client.get("/v1/capabilities", headers=AUTH).json()
+    with start(app_settings=replace(settings, opencode_api_key="")) as client:
+        restarted = client.get("/v1/capabilities", headers=AUTH).json()
+    other = replace(settings, db_path=settings.data_dir / "other.db")
+    with start(app_settings=other) as client:
+        separate = client.get("/v1/capabilities", headers=AUTH).json()
+
+    assert first["instance_id"]
+    assert restarted["instance_id"] == first["instance_id"]
+    assert restarted["revision"] == first["revision"]
+    assert first["instance_id"] != separate["instance_id"]
+    ref = {"instance_id": first["instance_id"], "source_job_id": "album"}
+    with pytest.raises(ValueError, match="same_instance"):
+        read_request(separate, ref)

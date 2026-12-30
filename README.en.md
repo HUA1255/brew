@@ -378,7 +378,7 @@ openapi.json    API contract snapshot
 - **Comments**: not fetched.
 - **Models**: only the OpenAI-compatible API of the opencode go gateway; the vision model must accept images.
 - **Queue**: a single worker runs one job at a time, with no priorities.
-- **Users**: one token, no multiple users or permission levels; do not expose it to the internet.
+- **Users**: Brew supports a full-access token and an optional restricted business token. Users share the same data. Keep Brew off the public internet.
 - **Deployment**: the service install is Windows-only; macOS and Linux can run it in the foreground for development.
 
 ---

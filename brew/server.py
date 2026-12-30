@@ -25,6 +25,8 @@ def main(argv: list[str] | None = None) -> None:
         host=args.host if args.host is not None else settings.host,
         port=args.port if args.port is not None else settings.port,
         log_config=None,
+        # Uvicorn includes the raw query even when auth rejects the request.
+        access_log=False,
     )
 
 

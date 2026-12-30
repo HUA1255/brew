@@ -9,6 +9,9 @@ from __future__ import annotations
 import secrets
 from urllib.parse import parse_qsl
 
+from starlette.routing import compile_path
+
+from brew.errors import ErrorResponse, error_response
 from brew.http import Utf8JSONResponse
 
 AUTH_REQUIRED_DETAIL = "Authorization: Bearer <TOKEN> is required"
@@ -17,7 +20,16 @@ AUTH_QUERY_REJECTED_DETAIL = (
     "Query-string tokens are not accepted; send Authorization: Bearer instead"
 )
 
-_QUERY_TOKEN_KEYS = frozenset({"api_token", "token"})
+ADMIN_RESPONSES = {
+    403: {
+        "model": ErrorResponse,
+        "description": "Administrative access required (AUTH_FORBIDDEN).",
+    }
+}
+
+_QUERY_TOKEN_KEYS = frozenset(
+    {"api_token", "token", "access_token", "admin_token", "business_token"}
+)
 
 
 def _unauthorized(detail: str, error_code: str) -> Utf8JSONResponse:
@@ -28,17 +40,11 @@ def _unauthorized(detail: str, error_code: str) -> Utf8JSONResponse:
     )
 
 
-def _header(scope, name: bytes) -> bytes | None:
-    for key, value in scope.get("headers", []):
-        if key.lower() == name:
-            return value
-    return None
-
-
 class BearerAuthMiddleware:
-    def __init__(self, app, token: str):
+    def __init__(self, app, token: str, business_token: str | None = None):
         self.app = app
         self.token = token
+        self.business_token = business_token
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -48,27 +54,70 @@ class BearerAuthMiddleware:
         query = parse_qsl(
             scope.get("query_string", b"").decode("latin-1"), keep_blank_values=True
         )
-        if any(key in _QUERY_TOKEN_KEYS for key, _ in query):
+        if any(key.lower() in _QUERY_TOKEN_KEYS for key, _ in query):
             response = _unauthorized(AUTH_QUERY_REJECTED_DETAIL, "AUTH_QUERY_TOKEN_REJECTED")
             await response(scope, receive, send)
             return
 
-        raw = _header(scope, b"authorization")
-        if raw is None:
+        values = [
+            value for key, value in scope.get("headers", [])
+            if key.lower() == b"authorization"
+        ]
+        if not values:
             response = _unauthorized(AUTH_REQUIRED_DETAIL, "AUTH_REQUIRED")
             await response(scope, receive, send)
             return
 
-        header = raw.decode("latin-1")
-        if not header.startswith("Bearer "):
+        header = values[0]
+        if len(values) != 1 or not header.isascii() or not header.startswith(b"Bearer "):
             response = _unauthorized(AUTH_INVALID_DETAIL, "AUTH_INVALID_TOKEN")
             await response(scope, receive, send)
             return
 
-        supplied = header[len("Bearer ") :]
-        if not supplied or not secrets.compare_digest(supplied, self.token):
+        supplied = header[len(b"Bearer ") :].decode("ascii")
+        if (
+            supplied and self.token.isascii()
+            and secrets.compare_digest(supplied, self.token)
+        ):
+            await self.app(scope, receive, send)
+            return
+
+        if not self.business_token or not secrets.compare_digest(
+            supplied, self.business_token
+        ):
             response = _unauthorized(AUTH_INVALID_DETAIL, "AUTH_INVALID_TOKEN")
+            await response(scope, receive, send)
+            return
+
+        if not _business_allowed(scope):
+            response = error_response(
+                403, "Administrative access required", "AUTH_FORBIDDEN", "auth"
+            )
             await response(scope, receive, send)
             return
 
         await self.app(scope, receive, send)
+
+
+# Only these exact method and path combinations can use limited credentials.
+_BUSINESS = (
+    ("GET", "/v1/health"),
+    ("POST", "/v1/resolve"),
+    ("POST", "/v1/jobs"),
+    ("GET", "/v1/jobs"),
+    ("GET", "/v1/jobs/{job_id}"),
+    ("GET", "/v1/jobs/{job_id}/result"),
+    ("POST", "/v1/jobs/{job_id}/retry"),
+)
+_FILE_READ = (
+    ("GET", "/v1/jobs/{job_id}/files"),
+    ("GET", "/v1/jobs/{job_id}/files/{file_id}/content"),
+)
+_ALLOWED = [(verb, compile_path(path)[0]) for verb, path in _BUSINESS + _FILE_READ]
+
+
+def _business_allowed(scope) -> bool:
+    return any(
+        scope["method"] == verb and path.fullmatch(scope["path"])
+        for verb, path in _ALLOWED
+    )

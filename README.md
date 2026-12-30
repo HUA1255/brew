@@ -401,6 +401,7 @@ openapi.json    接口契约快照
 | 变量 | 说明 |
 | --- | --- |
 | `BREW_API_TOKEN` | 所有接口的 Bearer token；安装时自动生成 |
+| `BREW_BUSINESS_TOKEN` | 可选，独立的业务令牌。允许提交、查询、重试和下载，禁止更新 Cookie、取消和删除。迁移后轮换原全权令牌，见[访问权限](docs/api.md#访问权限) |
 | `BREW_DATA_DIR` | 数据目录：数据库和采集的文件 |
 | `BREW_OPENCODE_API_KEY` | opencode go 的 API key，纯采集留空 |
 | `BREW_SEARCH_PROVIDER` | 默认且目前只支持 `tavily`，见[搜索选型](docs/adr/0001-essay-search.md) |

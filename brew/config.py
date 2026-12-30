@@ -36,7 +36,7 @@ def _read_env_file(path: Path) -> dict[str, str]:
 class Settings:
     """Immutable configuration for one running Brew instance."""
 
-    api_token: str
+    api_token: str = field(repr=False)
     data_dir: Path
     secrets_dir: Path
     db_path: Path
@@ -60,6 +60,17 @@ class Settings:
     x_media_proxy: str | None = field(default=None, repr=False)
     search_provider: str = "tavily"
     search_api_key: str = field(default="", repr=False)
+    business_token: str | None = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if not self.api_token.strip():
+            raise RuntimeError("BREW_API_TOKEN must not be blank")
+        token = self.business_token
+        if token is not None and (
+            not token or not token.isascii() or not token.isprintable()
+            or " " in token or token == self.api_token.strip()
+        ):
+            raise RuntimeError("BREW_BUSINESS_TOKEN must be a distinct, nonempty Bearer token")
 
     @property
     def summary_configured(self) -> bool:
@@ -106,6 +117,7 @@ class Settings:
 
         return cls(
             api_token=get("BREW_API_TOKEN") or "",
+            business_token=get("BREW_BUSINESS_TOKEN"),
             data_dir=data_dir,
             secrets_dir=secrets_dir,
             db_path=db_path,

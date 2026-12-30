@@ -167,3 +167,26 @@ def test_blank_model_disables_only_that_model(monkeypatch, tmp_path, disabled):
     config = Settings.from_env()
     assert config.summary_configured == (disabled != "summary")
     assert config.vision_configured == (disabled != "vision")
+
+
+def test_business_token_is_optional_and_redacted(monkeypatch, tmp_path):
+    _clear_brew_env(monkeypatch)
+    monkeypatch.setenv("BREW_API_TOKEN", "example-full")
+    monkeypatch.setenv("BREW_DATA_DIR", str(tmp_path))
+    assert Settings.from_env().business_token is None
+    monkeypatch.setenv("BREW_BUSINESS_TOKEN", "example-business")
+    settings = Settings.from_env()
+    assert settings.business_token == "example-business"
+    assert "example-business" not in repr(settings)
+    assert "example-full" not in repr(settings)
+
+
+@pytest.mark.parametrize("value", ["", " ", "example-full", " example-full "])
+def test_reject_ambiguous_business_token(monkeypatch, tmp_path, value):
+    _clear_brew_env(monkeypatch)
+    monkeypatch.setenv("BREW_API_TOKEN", "example-full")
+    monkeypatch.setenv("BREW_BUSINESS_TOKEN", value)
+    monkeypatch.setenv("BREW_DATA_DIR", str(tmp_path))
+    with pytest.raises(RuntimeError, match="BREW_BUSINESS_TOKEN") as error:
+        Settings.from_env()
+    assert "example-full" not in str(error.value)

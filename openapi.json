@@ -1884,6 +1884,16 @@
           "204": {
             "description": "Successful Response"
           },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Administrative access required (AUTH_FORBIDDEN)."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -1975,6 +1985,16 @@
               }
             },
             "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Administrative access required (AUTH_FORBIDDEN)."
           },
           "422": {
             "content": {
@@ -2071,6 +2091,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Administrative access required (AUTH_FORBIDDEN)."
           },
           "422": {
             "content": {
@@ -2325,6 +2355,16 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Administrative access required (AUTH_FORBIDDEN)."
           },
           "422": {
             "content": {

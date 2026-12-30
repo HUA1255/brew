@@ -31,11 +31,11 @@ def submit(
     return client.post("/v1/jobs", headers=headers or AUTH, json=payload)
 
 
-def wait_for(client, job_id: str, predicate, timeout: float = 5.0) -> dict:
+def wait_for(client, job_id: str, predicate, timeout: float = 5.0, *, headers=None) -> dict:
     deadline = time.monotonic() + timeout
     last: dict | None = None
     while time.monotonic() < deadline:
-        response = client.get(f"/v1/jobs/{job_id}", headers=AUTH)
+        response = client.get(f"/v1/jobs/{job_id}", headers=headers or AUTH)
         assert response.status_code == 200, response.text
         last = response.json()
         if predicate(last):
@@ -44,7 +44,8 @@ def wait_for(client, job_id: str, predicate, timeout: float = 5.0) -> dict:
     raise AssertionError(f"job {job_id} never satisfied predicate; last={last}")
 
 
-def wait_terminal(client, job_id: str, timeout: float = 5.0) -> dict:
+def wait_terminal(client, job_id: str, timeout: float = 5.0, *, headers=None) -> dict:
     return wait_for(
-        client, job_id, lambda job: job["status"] in TERMINAL, timeout=timeout
+        client, job_id, lambda job: job["status"] in TERMINAL,
+        timeout=timeout, headers=headers,
     )

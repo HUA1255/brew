@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel
 
+from brew.auth import ADMIN_RESPONSES
 from brew.errors import ApiError
 from brew.store import FileRecord
 
@@ -69,7 +70,10 @@ def download_job_file(job_id: str, file_id: str, request: Request) -> Response:
 
 
 @router.delete(
-    "/jobs/{job_id}/files/{file_id}", status_code=204, response_class=Response
+    "/jobs/{job_id}/files/{file_id}",
+    status_code=204,
+    response_class=Response,
+    responses=ADMIN_RESPONSES,
 )
 def delete_job_file(job_id: str, file_id: str, request: Request) -> Response:
     _require_job(request, job_id)

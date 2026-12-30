@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -199,3 +200,28 @@ def test_delete_job_cascades_files_and_blobs(start, fake_fetcher, settings):
             ).status_code
             == 404
         )
+
+
+def test_business_collect_and_download_without_deletion(start, settings, fake_fetcher):
+    seed(fake_fetcher)
+    headers = {"Authorization": "Bearer example-business"}
+    settings = replace(settings, business_token="example-business")
+    with start(app_settings=settings) as client:
+        response = client.post(
+            "/v1/jobs", headers=headers, json={"kind": "collect", "url": IMAGE_URL}
+        )
+        assert response.status_code == 201
+        job_id = response.json()["id"]
+        assert wait_terminal(client, job_id, headers=headers)["status"] == "succeeded"
+        path = f"/v1/jobs/{job_id}"
+        result = client.get(f"{path}/result", headers=headers).json()["result"]
+        files = client.get(f"{path}/files", headers=headers).json()["items"]
+        assert files == result["files"]
+        item = files[0]
+        target = f"{path}/files/{item['id']}"
+        assert client.delete(target, headers=headers).status_code == 403
+        assert client.delete(path, headers=headers).status_code == 403
+        original = client.get(item["download_url"], headers=headers)
+        assert original.content == b"jpeg-bytes-001"
+        assert client.delete(target, headers=AUTH).status_code == 204
+        assert client.delete(path, headers=AUTH).status_code == 204

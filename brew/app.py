@@ -115,10 +115,6 @@ def create_app(
     app.state.cookie_store = CookieStore(settings.cookie_file)
 
     register_exception_handlers(app)
-    app.add_middleware(
-        BearerAuthMiddleware,
-        token=settings.api_token,
-        business_token=settings.business_token,
-    )
+    app.add_middleware(BearerAuthMiddleware, settings=settings)
     app.include_router(api_router)
     return app

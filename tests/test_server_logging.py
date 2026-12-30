@@ -44,3 +44,26 @@ def test_rejected_query_is_absent_from_server_logs(tmp_path: Path):
     for output in (console, log.read_bytes()):
         assert b"Uvicorn running" in output
         assert b"example-query-marker" not in output
+
+
+def test_server_cannot_override_local_binding_or_trust_proxy_headers(monkeypatch, tmp_path):
+    import pytest
+    import uvicorn
+    from brew.server import main
+
+    for key in list(os.environ):
+        if key.startswith("BREW_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("BREW_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("BREW_API_TOKEN", "example")
+    monkeypatch.setenv("BREW_ACCESS_MODE", "local")
+    monkeypatch.setenv("BREW_HOST", "::1")
+    monkeypatch.setenv("FORWARDED_ALLOW_IPS", "*")
+    monkeypatch.setattr("brew.server.setup_logging", lambda path: None)
+    options = {}
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: options.update(kw))
+    with pytest.raises(RuntimeError, match="BREW_HOST"):
+        main(["--host", "0.0.0.0"])
+    main([])
+    assert options["proxy_headers"] is False
+    assert options["host"] == "::1"

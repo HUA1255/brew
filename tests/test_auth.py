@@ -143,18 +143,6 @@ def test_business_token_can_submit_but_cannot_change_cookie(start, settings):
         }
 
 
-@pytest.mark.parametrize("method,path", ROUTES)
-def test_business_access_by_route(start, settings, method, path):
-    headers = {**BUSINESS, "X-Forwarded-For": "127.0.0.1", "X-Role": "admin"}
-    with start(app_settings=replace(settings, business_token="example-business")) as client:
-        response = client.request(method, path, headers=headers)
-        if method in {"PUT", "DELETE"} or path.endswith("/cancel"):
-            assert response.status_code == 403
-            assert response.json()["error_code"] == "AUTH_FORBIDDEN"
-        else:
-            assert response.status_code in {200, 404, 422}
-
-
 @pytest.mark.parametrize(
     "values",
     [
@@ -192,3 +180,48 @@ def test_forwarding_headers_cannot_replace_authentication(start):
         )
         assert response.status_code == 401
         assert response.json()["error_code"] == "AUTH_REQUIRED"
+
+
+@pytest.mark.parametrize("mode,ip", [
+    ("token", "192.0.2.2"),
+    ("local", "127.0.0.1"),
+    ("trusted_network", "2001:db8::1"),
+])
+@pytest.mark.parametrize("method,path", ROUTES)
+def test_business_access_by_route(start, settings, mode, ip, method, path):
+    policy = replace(
+        settings, access_mode=mode, trusted_ip="2001:db8:0::1",
+        business_token="example-business",
+    )
+    headers = {"X-Forwarded-For": "127.0.0.1", "X-Role": "admin"}
+    if mode == "token":
+        headers.update(BUSINESS)
+    with start(app_settings=policy, client_address=(ip, 50000)) as client:
+        response = client.request(method, path, headers=headers)
+        if method in {"PUT", "DELETE"} or path.endswith("/cancel"):
+            assert response.status_code == 403
+            assert response.json()["error_code"] == "AUTH_FORBIDDEN"
+        else:
+            assert response.status_code in {200, 404, 422}
+
+
+@pytest.mark.parametrize("mode", ["trusted_network", "local"])
+@pytest.mark.parametrize("address", [None, ("bad", 42), ("192.0.2.4", 42)])
+def test_wrong_peer_cannot_use_forwarding_or_business_token(start, settings, mode, address):
+    policy = replace(settings, access_mode=mode, trusted_ip="192.0.2.3",
+                     business_token="example-business")
+    spoof = {"X-Forwarded-For": "192.0.2.3", "Forwarded": "for=127.0.0.1"}
+    with start(app_settings=policy, client_address=address) as client:
+        assert client.get("/v1/health", headers=spoof).status_code == 401
+        assert client.get("/v1/health", headers=spoof | BUSINESS).status_code == 403
+
+
+def test_trusted_source_does_not_override_bad_credentials(start, settings):
+    ip = "192.0.2.3"
+    policy = replace(settings, access_mode="trusted_network", trusted_ip=ip)
+    with start(app_settings=policy, client_address=(ip, 50000)) as client:
+        assert client.post("/v1/jobs", json=VALID_BODY).status_code == 201
+        bad = {"Authorization": "Bearer wrong"}
+        assert client.get("/v1/health", headers=bad).status_code == 401
+        assert client.get("/v1/health?token=bad").status_code == 401
+        assert client.delete(f"/v1/jobs/{UNKNOWN_JOB_ID}", headers=AUTH).status_code == 404

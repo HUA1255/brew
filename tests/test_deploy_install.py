@@ -99,6 +99,7 @@ def test_dry_run_prints_plan_and_creates_nothing(tmp_path: Path) -> None:
     output = _combined_output(result)
     assert result.returncode == 0, output
     assert "DRY RUN" in output
+    assert "BREW_ACCESS_MODE=token" in output
     assert "Service:   Brew" in output
     assert "Port:      17498" in output
     assert "Port check:" in output
@@ -414,6 +415,7 @@ def test_rendered_service_xml_has_settings_path_and_no_secrets(tmp_path: Path) -
     root = ElementTree.fromstring(text)
     env = {element.get("name"): element.get("value") for element in root.findall("env")}
     assert env["BREW_SETTINGS_FILE"] == settings_path
+    assert env["BREW_MANAGED_SERVICE"] == "1"
     assert env["PYTHONUTF8"] == "1"
     assert env["PYTHONIOENCODING"] == "utf-8"
     assert "BREW_API_TOKEN" not in env
@@ -458,4 +460,268 @@ def test_upgrade_keeps_explicitly_disabled_models(tmp_path: Path) -> None:
     lines = [line.strip() for line in output.splitlines()]
     assert "BREW_SUMMARY_MODEL=" in lines
     assert "BREW_VISION_MODEL=" in lines
+    assert not root.exists()
+
+
+@requires_windows
+@pytest.mark.parametrize("args,mode", [([], "local"), (["-AccessMode", "token"], "token")])
+def test_upgrade_preserves_binding(tmp_path, args, mode):
+    cfg = tmp_path / "settings.example"
+    data = (
+        "BREW_HOST=::1\nBREW_PORT=18011\nBREW_ACCESS_MODE=local\n"
+        "BREW_BUSINESS_TOKEN=sample-private\nBREW_SUMMARY_MODEL=\n"
+    )
+    cfg.write_text(data)
+    result = _run_dry_run("-Root", str(tmp_path / "root"), "-SettingsPath", str(cfg), *args)
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert f"BREW_ACCESS_MODE={mode}" in output
+    assert "http://[::1]:18011/v1/health" in output
+    assert "sample-private" not in output
+    assert cfg.read_text() == data
+
+
+@requires_windows
+@pytest.mark.parametrize("invalid", [
+    "BREW_ACCESS_MODE=local",
+    "BREW_ACCESS_MODE=unsafe",
+    "BREW_BUSINESS_TOKEN=",
+    "BREW_ACCESS_MODE=trusted_network",
+    *["BREW_ACCESS_MODE=trusted_network\nBREW_TRUSTED_IP=" + ip for ip in (
+        "0.0.0.0", "192.0.2.0/24", "::1", "1", "192.0.02.1", "::ffff:192.0.2.1",
+    )],
+])
+def test_reject_invalid_access_before_install(tmp_path, invalid):
+    cfg = tmp_path / "settings.example"
+    cfg.write_text(invalid)
+    result = _run_dry_run("-Root", str(tmp_path / "root"), "-SettingsPath", str(cfg))
+    assert result.returncode != 0
+    assert "BREW_" in _combined_output(result)
+    assert cfg.read_text() == invalid
+
+
+@requires_windows
+def test_explicit_trust_does_not_print_source_or_modify_settings(tmp_path):
+    cfg = tmp_path / "settings.example"
+    cfg.write_text("BREW_ACCESS_MODE=token\n")
+    result = _run_dry_run(
+        "-Root", str(tmp_path / "root"), "-SettingsPath", str(cfg),
+        "-AccessMode", "trusted_network", "-TrustedIp", "192.0.2.5",
+    )
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "BREW_ACCESS_MODE=trusted_network" in output
+    assert "192.0.2.5" not in output
+    assert cfg.read_text() == "BREW_ACCESS_MODE=token\n"
+
+
+@requires_windows
+@pytest.mark.parametrize("key", ["BREW_DATA_DIR", "BREW_SECRETS_DIR", "BREW_LOG_DIR"])
+def test_rollback_refuses_to_reset_custom_layout_before_stop(tmp_path, key):
+    cfg = tmp_path / "settings.example"
+    original = f"BREW_ACCESS_MODE=local\nBREW_HOST=::1\n{key}={tmp_path / 'custom'}\n"
+    cfg.write_text(original, encoding="utf-8")
+    result = _run_dry_run(
+        "-Root", str(tmp_path / "root"), "-SettingsPath", str(cfg), "-AccessMode", "token",
+    )
+    output = _combined_output(result)
+    assert result.returncode != 0
+    assert key in output
+    assert "Stopping a previously installed service" not in output
+    assert cfg.read_text(encoding="utf-8") == original
+
+
+@requires_windows
+@pytest.mark.parametrize("change", ["rotate", "create", "remove", "keep", "new"])
+def test_install_only_writes_unchanged_settings(tmp_path, change, monkeypatch):
+    from brew.config import Settings
+
+    cfg = tmp_path / "settings.example"
+    if change not in {"create", "new"}:
+        cfg.write_text(
+            "BREW_API_TOKEN=sample-old\n"
+            "BREW_DATA_DIR=data\nBREW_HOST=127.0.0.1\n"
+            'BREW_OPENCODE_BASE="  kept  "\n'
+            "BREW_ACCESS_MODE='local'\n"
+            'Keys="custom field"\n'
+            'CUSTOM = "  kept  "\n'
+            "BREW_OPENCODE_API_KEY='\"inside\"'\n",
+            encoding="utf-8",
+        )
+    command = """
+        $ErrorActionPreference = 'Stop'
+        . ./deploy/settings-file.ps1
+        $path = $env:TEST_FILE
+        $snapshot = Read-EnvFile -Path $path
+        $values = $snapshot.Values
+        $values['BREW_ACCESS_MODE'] = 'token'
+        if ($env:CHANGE -in 'rotate','create') {
+            [IO.File]::WriteAllText($path, 'BREW_API_TOKEN=sample-new')
+        }
+        if ($env:CHANGE -eq 'remove') { [IO.File]::Delete($path) }
+        Write-EnvFile -Path $path -Snapshot $snapshot
+    """
+    result = subprocess.run(
+        [_require_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+         "Bypass", "-Command", command],
+        cwd=REPO_ROOT, env=dict(_clean_environment(), TEST_FILE=str(cfg), CHANGE=change),
+        capture_output=True, timeout=30,
+    )
+    if change in {"keep", "new"}:
+        assert result.returncode == 0, result.stderr
+        assert "BREW_ACCESS_MODE=token" in cfg.read_text()
+        if change == "keep":
+            resulting = cfg.read_text()
+            assert "BREW_API_TOKEN=sample-old" in resulting
+            assert "BREW_ACCESS_MODE='local'" not in resulting
+            for name in list(os.environ):
+                if name.startswith("BREW_"):
+                    monkeypatch.delenv(name)
+            monkeypatch.setenv("BREW_SETTINGS_FILE", str(cfg))
+            settings = Settings.from_env()
+            assert settings.opencode_base == "  kept  "
+            assert settings.opencode_api_key == '"inside"'
+            assert 'Keys="custom field"\n' in resulting
+            assert 'CUSTOM = "  kept  "\n' in resulting
+    else:
+        assert result.returncode != 0
+        if change == "remove":
+            assert not cfg.exists()
+        else:
+            assert cfg.read_text() == "BREW_API_TOKEN=sample-new"
+
+
+@requires_windows
+def test_stale_bind_rejected_before_service_stop(tmp_path):
+    cfg = tmp_path / "settings.example"
+    cfg.write_text("BREW_HOST=192.0.2.8\n")
+    command = """
+        $ErrorActionPreference = 'Stop'
+        function Get-NetIPAddress { [pscustomobject]@{IPAddress='192.0.2.9'} }
+        & ./deploy/install.ps1 -DryRun -SettingsPath $env:TEST_FILE -Root $env:TEST_ROOT
+    """
+    result = subprocess.run(
+        [_require_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+         "Bypass", "-Command", command],
+        cwd=REPO_ROOT, env=dict(_clean_environment(), TEST_FILE=str(cfg), TEST_ROOT=str(tmp_path)),
+        capture_output=True, timeout=30,
+    )
+    assert result.returncode != 0
+    assert b"BREW_HOST" in result.stderr
+    assert b"Stopping a previously installed service" not in result.stdout
+    assert cfg.read_text() == "BREW_HOST=192.0.2.8\n"
+
+
+@requires_windows
+@pytest.mark.parametrize("case", ["wrong-owner", "ok", "ok6", "redirect", "reused-pid"])
+def test_health_only_authorizes_service_connection(case):
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    requests = []
+    ipv6 = case == "ok6"
+
+    class LoopbackServer(HTTPServer):
+        address_family = socket.AF_INET6 if ipv6 else socket.AF_INET
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append((self.path, self.headers.get("Authorization")))
+            if case == "redirect" and self.path == "/v1/health":
+                self.send_response(307)
+                self.send_header("Location", "/other")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+
+        def log_message(self, *args):
+            pass
+
+    command = """
+        $ErrorActionPreference = 'Stop'
+        Set-StrictMode -Version 2.0
+        . ./deploy/service-health.ps1
+        function Get-CimInstance {
+            param($ClassName, $Filter, $Property)
+            if ($ClassName -eq 'Win32_Service') {
+                return [pscustomobject]@{Name='Example'; State='Running'; ProcessId=42}
+            }
+            if ($ClassName -ne 'Win32_Process') { throw 'Unexpected lookup' }
+            if ($Filter -eq "ProcessId=$env:SERVER_PID") {
+                return [pscustomobject]@{
+                    ParentProcessId=42; CreationDate=[datetime]'2024-01-02'
+                }
+            }
+            if ($Filter -eq 'ProcessId=42') {
+                return [pscustomobject]@{
+                    ExecutablePath='example.exe'; CreationDate=[datetime]$env:TEST_DATE
+                }
+            }
+        }
+        $url = "http://$($env:TEST_HOST):$env:TEST_PORT"
+        [Net.WebRequest]::DefaultWebProxy = [Net.WebProxy]::new($url, $false)
+        $result = Wait-BrewHealth -Url "$url/v1/health" -Token sample -TimeoutSeconds 2 -Name Example -WinSwExecutable example.exe
+        $result.status
+    """
+    with LoopbackServer(("::1" if ipv6 else "127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            result = subprocess.run(
+                [_require_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                 "Bypass", "-Command", command],
+                cwd=REPO_ROOT, env=dict(
+                    _clean_environment(), TEST_HOST="[::1]" if ipv6 else "127.0.0.1",
+                    TEST_DATE="2025-01-01" if case == "reused-pid" else "2024-01-01",
+                    TEST_PORT=str(server.server_port),
+                    SERVER_PID="0" if case == "wrong-owner" else str(os.getpid()),
+                ),
+                capture_output=True, timeout=30,
+            )
+        finally:
+            server.shutdown()
+            thread.join()
+    if case in ("wrong-owner", "reused-pid"):
+        assert requests == []
+    else:
+        assert requests and set(requests) == {("/v1/health", "Bearer sample")}
+    if case in ("ok", "ok6"):
+        assert result.returncode == 0 and b"ok" in result.stdout, result.stderr
+    else:
+        assert result.returncode != 0
+
+
+@requires_windows
+@pytest.mark.parametrize("policy,reason", [
+    ("\ufeffBREW_ACCESS_MODE=local", "BOM"),
+    *[(f"BREW_ACCESS_MODE=local\n# prior mode{sep}BREW_ACCESS_MODE=token", "separator")
+      for sep in "\v\f\x1c\x1d\x1e\x85\u2028\u2029"],
+    ("BREW_ACCESS_MODE=local\n\x1fBREW_ACCESS_MODE=token", "separator"),
+])
+def test_upgrade_rejects_ambiguous_settings(tmp_path, monkeypatch, policy, reason):
+    from brew.config import Settings
+
+    root = tmp_path / "root"
+    cfg = tmp_path / "settings.example"
+    original = (
+        f"{policy}\n"
+        "BREW_HOST=127.0.0.1\nBREW_API_TOKEN=sample-private\n"
+    ).encode("utf-8")
+    cfg.write_bytes(original)
+    for key in list(os.environ):
+        if key.startswith("BREW_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("BREW_SETTINGS_FILE", str(cfg))
+    monkeypatch.setenv("BREW_DATA_DIR", str(root / "data"))
+    assert Settings.from_env().access_mode == "token"
+
+    result = _run_dry_run("-Root", str(root), "-SettingsPath", str(cfg))
+    output = _combined_output(result)
+    assert result.returncode != 0
+    assert reason in output
+    assert "Stop and remove the existing" not in output
+    assert "sample-private" not in output
+    assert cfg.read_bytes() == original
     assert not root.exists()

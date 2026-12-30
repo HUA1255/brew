@@ -40,7 +40,7 @@ uv run python -m brew.server --host 0.0.0.0 --port 17498
 
 也可以把配置写进 `settings.env`（键值对，`#` 开头为注释），用环境变量 `BREW_SETTINGS_FILE` 指向它；未设置时尝试 `%BREW_ROOT%\secrets\settings.env`。真实环境变量优先。
 
-健康检查（所有接口都需要 Bearer）：
+健康检查（默认所有接口都需要 Bearer）：
 
 ```powershell
 curl.exe -H "Authorization: Bearer <BREW_API_TOKEN>" http://127.0.0.1:17498/v1/health
@@ -72,6 +72,25 @@ pwsh -File deploy/install.ps1 -DryRun -Root 'C:\Brew' -Port 17498
 
 预演只显示已知的非敏感设置值。令牌、密钥、代理地址和自定义设置的值不会打印。网关地址中有用户信息、查询串或片段时也会隐藏。
 
+### 业务访问模式
+
+新装和未配置模式的旧版都使用 `token`。三种模式都保留全权令牌，安装器使用它做健康检查。业务访问的权限范围见[访问权限](../docs/api.md#访问权限)。
+
+| `-AccessMode` | 允许的业务来源 | 业务令牌 |
+|---|---|---|
+| `token` | 能连接服务的客户端 | 必须使用有效令牌 |
+| `local` | 只在回环 IP 上监听，也只接受回环连接 | 可省略 |
+| `trusted_network` | 由 `-TrustedIp` 指定的单一对端 IP | 可省略 |
+
+`local` 须明确配置回环监听地址，如 `-BindAddress 127.0.0.1`。受信对端应使用稳定的 IPv4 或 IPv6 单播地址。禁止网段、通配、主机名、回环、链路本地、带作用域或映射的 IPv6 地址。未配置有效来源会拒绝启动。任何模式下，业务令牌为空或与全权令牌相同都属于配置错误。不用业务令牌时省略该键。
+
+**使用来源授权前**，在隔离环境预演并核对以下条件。
+
+1. 只允许直接连接。服务关闭 [Uvicorn 代理头](https://uvicorn.dev/settings/#http)解析。受信机器或本地代理转发的流量会被识别为代理本身，不能通过代理、端口映射或转发器扩大访问范围。
+2. 手动核对防火墙规则、所有活动网络配置文件和 IPv4、IPv6 入口，只放行指定来源。安装器不修改防火墙。来源授权信任整台机器上的进程，无法识别具体应用，也不提供传输加密。无法隔离时保留 Token 并使用受保护的传输通道。
+3. 确认指定来源能提交、查询与下载，不能匿名修改 Cookie、取消或删除。另一台主机应无法访问。切换前轮换曾提供给业务调用方的全权令牌。
+4. 记录模式、验证时间及结果。网络或地址发生变化时先停用来源授权。用 `-AccessMode token` 回退并验证带令牌的旧客户端。原来源地址留在配置中，回退后不起授权作用。再次启用前重新核对。
+
 ### 首次安装
 
 从仓库目录以管理员身份运行：
@@ -93,7 +112,17 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 - `-HealthTimeoutSeconds`：启动后等待 `/v1/health` 的秒数，默认 180。
 - `-Force`：允许替换不是 git checkout 的 `<root>\app` 目录。
 
-模型、网关、保留期和间隔的优先级：**命令行参数 > 已有 `settings.env` > 内置默认值**。升级时不传这些参数就保留文件里的现有值；`-DryRun` 会打印最终将写入的值。
+访问模式、受信来源、监听地址、端口、模型、网关、保留期和间隔的优先级：**命令行参数 > 已有 `settings.env` > 内置默认值**。升级时不传这些参数就保留文件里的现有值；`-DryRun` 不打印受信来源和令牌值。
+
+安装器在停止旧服务前核对监听地址。Windows 上的非回环具体地址必须仍是本机可用的单播地址。地址失效或无法确认时，请先核实网络配置，再显式指定新的 `-BindAddress`。预演不请求健康接口，非 Windows 平台预演无法核对地址归属。
+
+写回时，未修改的设置沿用原始赋值行，包括引号、引号内的空白和自定义项。相同键重复时以最后一项为准。
+
+`settings.env` 请使用无 BOM 的 UTF-8，换行用 CRLF 或 LF。文件开头有 BOM 或含特殊分隔符时，预检会在停服前退出。运行端可能没识别带 BOM 的首个键，也可能把特殊分隔符后的内容当成独立配置。请先核对首行、重复键、访问模式和受信来源，确认要保留的值后再调整文件格式，重新运行 `-DryRun` 检查计划。
+
+安装器只支持固定目录布局。已有根目录、数据、密钥或日志目录与目标布局冲突时，预检在停止服务前退出。请核对根目录参数与配置文件，自定义布局请使用手动部署。
+
+预检后若配置文件被创建、修改或删除，写入时会中止安装，保留当前文件状态。此时旧服务可能已停止，请核对改动后重新运行安装器。
 
 安装脚本按顺序做这些事：
 
@@ -102,10 +131,10 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 3. 停止并移除旧的 `Brew` 服务（如果存在）。
 4. `git clone` / 更新 `<root>\app`，需要时检出 `-Tag`。
 5. 在 `<root>\app` 里以 `UV_PROJECT_ENVIRONMENT=<root>\venv` 运行 `uv sync --frozen`，解释器为 `<root>\venv\Scripts\python.exe`。
-6. 读取/合并 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；模型、网关、保留期和间隔按参数 > 文件 > 默认值取值；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
+6. 合并预检时读取的 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；模型、网关、保留期和间隔按参数 > 文件 > 默认值取值；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
 7. 把 `secrets` 目录 ACL 收紧到 SYSTEM + Administrators。
-8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量只注入 `BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
-9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。
+8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量注入 `BREW_MANAGED_SERVICE=1`、`BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
+9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。健康检查直接连接本机 IP，通配地址或 `localhost` 使用回环 IP。每次检查都先确认服务正在运行，并核对已建立连接的服务端进程属于本次安装的 WinSW 服务，再在同一连接上发送令牌。无法确认时不发送令牌，不走代理，不跟随重定向。超时后请检查服务状态、监听地址与端口，以及系统是否能查询 TCP 连接和进程归属。
 
 ### 启用联网写作
 
@@ -152,15 +181,19 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 - `settings.env` 是给进程用的环境配置，不是 cookie 仓库；cookie 单独放 `xiaohongshu-cookies.txt`，避免更新 cookie 需要重启。
 - 两个文件都在 `secrets` 下，ACL 只允许 SYSTEM 和 Administrators。
 - 所有凭证接口只写不读：任何 HTTP 响应、日志、错误、OpenAPI 或文件元数据都不会返回 token、模型 key、cookie 内容。`/v1/health` 最多报告 cookie 来源（`absent|guest|uploaded`）。
-- `secrets\winsw\BrewService.xml` 只含非机密路径：它把 `BREW_SETTINGS_FILE` 指向 `secrets\settings.env`，自身不含 token 或模型 key；token/key 的唯一副本在 settings 文件里。
+- `secrets\winsw\BrewService.xml` 只含非机密配置：它把 `BREW_SETTINGS_FILE` 指向 `secrets\settings.env`，自身不含 token 或模型 key；token/key 的唯一副本在 settings 文件里。
 
 ## 环境变量
 
-真实环境变量优先；未设置时从 `BREW_SETTINGS_FILE` 或 `%BREW_ROOT%\secrets\settings.env` 读取。
+安装器生成的服务通过 `BREW_MANAGED_SERVICE=1` 固定访问策略。`BREW_ACCESS_MODE` 和 `BREW_TRUSTED_IP` 只从配置文件读取，回退到 Token 后不会继承系统环境里的免密设置。旧版服务需要重新运行安装器以更新服务定义。
+
+前台运行及服务的其他设置仍然以真实环境变量为先，未设置时从 `BREW_SETTINGS_FILE` 或 `%BREW_ROOT%\secrets\settings.env` 读取。
 
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `BREW_API_TOKEN` | 必填 | 所有接口的 Bearer token；安装时自动生成 |
+| `BREW_ACCESS_MODE` | `token` | 可选 `local`、`trusted_network`，见[业务访问模式](#业务访问模式) |
+| `BREW_TRUSTED_IP` | 未设置 | `trusted_network` 必须指定一个直连对端 IP |
 | `BREW_BUSINESS_TOKEN` | 未设置 | 可选的[受限业务令牌](../docs/api.md#访问权限)。不用时省略此项，沿用原全权令牌。显式留空或与全权令牌相同会拒绝启动。 |
 | `BREW_DATA_DIR` | 必填 | 数据目录（SQLite 等） |
 | `BREW_OPENCODE_API_KEY` | 空 | 读图、摘要、联网写作需要 |
@@ -177,7 +210,7 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 | `BREW_RETENTION_DAYS` | `30` | 采集文件保留天数 |
 | `BREW_XHS_MIN_INTERVAL` | `6.0` | 小红书页面请求之间的最小间隔（秒） |
 | `BREW_RETENTION_INTERVAL` | `3600` | 过期文件清理任务间隔（秒）；启动时也会先清理一次 |
-| `BREW_HOST` / `BREW_PORT` | `0.0.0.0` / `17498` | 监听地址和端口（安装时由参数写入） |
+| `BREW_HOST` / `BREW_PORT` | `0.0.0.0` / `17498` | 监听地址和端口，升级时不传参数则保留。监听地址用 IP 字面量，非 Local 模式也接受 localhost |
 | `BREW_GIT_COMMIT` | 空 | 部署的 commit，供 health 返回（安装时写入） |
 | `BREW_LOG_DIR` | `<BREW_DATA_DIR>/../logs` | 日志目录 |
 | `BREW_SETTINGS_FILE` | 空 | 额外的 `KEY=VALUE` 配置文件 |

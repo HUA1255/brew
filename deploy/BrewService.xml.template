@@ -33,6 +33,7 @@
     <keepFiles>8</keepFiles>
   </log>
 
+  <env name="BREW_MANAGED_SERVICE" value="1"/>
   <env name="PYTHONUTF8" value="1"/>
   <env name="PYTHONIOENCODING" value="utf-8"/>
 {{SERVICE_ENV}}

@@ -1,0 +1,27 @@
+{
+  "job_id": "read",
+  "status": "succeeded",
+  "kind": "read_images",
+  "result": {
+    "source_job_id": "album",
+    "images": [
+      {
+        "file_id": "first",
+        "filename": "01.jpg",
+        "text": "示例",
+        "description": "方框",
+        "error_code": null,
+        "error": null
+      },
+      {
+        "file_id": "second",
+        "filename": "02.heic",
+        "text": "",
+        "description": "",
+        "error_code": "INVALID_IMAGE",
+        "error": "图片无法解码"
+      }
+    ],
+    "material": "## 图 1\n文字：示例\n内容：方框"
+  }
+}

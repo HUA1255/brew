@@ -1,0 +1,17 @@
+{
+  "required_file_ids": ["first", "second"],
+  "listing": {
+    "items": [
+      {
+        "id": "first",
+        "filename": "01.jpg",
+        "content_type": "image/jpeg",
+        "size_bytes": 1024,
+        "sha256": null,
+        "created_at": "2026-01-01T00:00:00+00:00",
+        "download_url": "/v1/jobs/album/files/first/content"
+      }
+    ],
+    "total": 1
+  }
+}

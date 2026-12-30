@@ -11,6 +11,7 @@ from pathlib import Path
 from brew import essay
 from brew.collect import collect_note
 from brew.config import Settings
+from brew.destinations import require_match
 from brew.errors import ApiError
 from brew.jobs import utc_now_datetime
 from brew.llm import LLMClient, LLMError
@@ -172,6 +173,7 @@ class Worker:
 
         # Stored work may have been accepted under different settings.
         try:
+            require_match(self._settings, job.kind, job.destinations)
             self.require_configured(job.kind)
         except ApiError as exc:
             self._store.fail(job_id, exc.detail, exc.error_code)

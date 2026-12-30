@@ -256,3 +256,18 @@ def test_manifest_documents_required_access_mode_on_success():
     assert header["schema"] == {
         "type": "string", "enum": ["token", "local", "trusted_network"]
     }
+
+
+def test_model_conditions_and_precondition_failure():
+    paths = _schema()["paths"]
+    names = {"X-Brew-Summary-Model", "X-Brew-Vision-Model", "X-Brew-Search-Provider"}
+    advertised = paths["/v1/capabilities"]["get"]["responses"]["200"]["headers"]
+    assert names <= advertised.keys()
+    for path in ("/v1/jobs", "/v1/jobs/{job_id}/retry"):
+        operation = paths[path]["post"]
+        assert "412" in operation["responses"]
+        headers = {
+            p["name"] for p in operation["parameters"]
+            if p["in"] == "header" and not p.get("required")
+        }
+        assert names <= headers

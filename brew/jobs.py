@@ -36,6 +36,7 @@ NON_RETRYABLE_ERROR_CODES = frozenset(
         "X_SUSPENDED",
         "WECHAT_DELETED",
         "WECHAT_BLOCKED",
+        "DESTINATION_MISMATCH",
         "MODEL_NOT_CONFIGURED",
         "SEARCH_NOT_CONFIGURED",
         "INVALID_URL",
@@ -75,6 +76,7 @@ class Job:
     error_code: str | None
     retryable: bool
     request: dict[str, Any]
+    destinations: dict[str, str] | None
     result: dict[str, Any] | None
     created_at: str
     updated_at: str
@@ -92,6 +94,10 @@ class Job:
             error_code=row["error_code"],
             retryable=bool(row["retryable"]),
             request=json.loads(row["request_json"]),
+            destinations=(
+                json.loads(row["destinations_json"])
+                if row["destinations_json"] is not None else None
+            ),
             result=json.loads(row["result_json"]) if row["result_json"] else None,
             created_at=row["created_at"],
             updated_at=row["updated_at"],

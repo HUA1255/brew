@@ -40,7 +40,24 @@ Brew 只提供 `/v1` HTTP 接口，默认所有接口都要带 `Authorization: B
 
 `ready` 表示存储可用。解析、采集和下载原图不依赖模型或搜索。仅在模型密钥和文本模型名均非空时，健康检查才发出文本探测请求并缓存 30 秒。未配置时 `model.text.reachable` 为 `false`。`model.vision.configured` 只检查模型密钥和视觉模型名，`search.configured` 单独检查服务商和搜索密钥。
 
-`summary` 和 `essay` 需要文本模型，`read_images` 需要视觉模型。提交或重试缺少相应配置的任务时返回 HTTP 503，`error_code` 为 `MODEL_NOT_CONFIGURED`，`stage` 为 `model`。`essay` 另需搜索，已配置文本模型但缺少搜索时返回 HTTP 503、`SEARCH_NOT_CONFIGURED` 和 `search`。两种情况都不会创建或重排任务。服务重启时，依赖缺失的未完成任务会标为失败且不可重试。
+`summary` 和 `essay` 需要文本模型，`read_images` 需要视觉模型。未指定外发条件时，提交或重试缺少相应配置的任务返回 HTTP 503，`error_code` 为 `MODEL_NOT_CONFIGURED`，`stage` 为 `model`。`essay` 另需搜索，已配置文本模型但缺少搜索时返回 HTTP 503、`SEARCH_NOT_CONFIGURED` 和 `search`。两种情况都不会创建或重排任务。服务重启时，依赖缺失的未完成任务会标为失败且不可重试。
+
+### 限定模型与搜索提供方
+
+`GET /v1/capabilities` 成功时，在响应头中分别列出已配置且可安全表示的目标。清单 JSON 保持不变。只声明默认官方网关 `https://opencode.ai` 的 OpenCode Go 模型和内置搜索提供方 `tavily`。自定义网关不声明模型头。查询不发起外部探测。模型名是公开标识，请勿配置为凭据、地址或说明文字。
+
+调用方可把需要的响应头原样带到 `POST /v1/jobs` 或 `POST /v1/jobs/{id}/retry`。需要限制目标时，如果对应响应头缺失，请停止提交。
+
+| 任务 | 指定条件时必须提供的头 |
+|---|---|
+| `summary` | `X-Brew-Summary-Model` |
+| `read_images` | `X-Brew-Vision-Model` |
+| `essay` | `X-Brew-Summary-Model` 和 `X-Brew-Search-Provider` |
+| `collect` | 不允许指定上述头 |
+
+每种头只传一次。值须完整匹配 ASCII `[A-Za-z0-9][A-Za-z0-9._:/-]{0,127}`，区分大小写。条件重复、缺项、无关、格式错误、配置未就绪或与现有目标不一致时返回 HTTP 412 和 `DESTINATION_MISMATCH`，不创建或重排任务，不回显原值。
+
+首次指定的条件与任务一起保存。重试可以为旧任务增加条件，不能覆盖已有条件。省略请求头时仍核对原条件。执行前（包括重启恢复时）再次核对，若目标变化则不外发，任务进入 `failed`，错误码为 `DESTINATION_MISMATCH` 且不可重试。请重新确认目标后创建新任务。始终没有条件的任务沿用原有行为。
 
 ### 联网写作（essay）
 

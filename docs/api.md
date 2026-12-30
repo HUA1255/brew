@@ -257,6 +257,8 @@ Brew 只提供 `/v1` HTTP 接口，默认所有接口都要带 `Authorization: B
 
 ## 能力清单
 
+成功时，`200` 响应恰好包含一个 `X-Node-Access-Mode` 头。值为节点当前生效的业务访问模式 `token`（默认）、`local` 或 `trusted_network`。允许来源即使携带有效 Bearer，返回值仍为配置的模式。拒绝请求时不返回此头。调用方可直接用这次响应核对预期模式，发现不一致时暂停提交并检查配置，无需匿名探测。
+
 [`GET /v1/capabilities` 合成响应](../tests/samples/capabilities/manifest.json) 描述内容节点会处理的材料。查询只读取本地配置和实例标识，不探测模型、平台或搜索服务，也不返回登录状态或凭据。
 
 - 只接受 `document=node.manifest`、协议 `protocol=1` 和已知能力主版本 `major=1`。调用方按已知 `binding` 选择适配器，不能把它当作请求地址。

@@ -422,6 +422,7 @@ Environment variables take precedence over settings in `secrets\settings.env` wi
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /v1/health` | Service status, deployed commit, text model reachability, vision and search configuration, queue length, cookie source |
+| `GET /v1/capabilities` | Capability manifest and readiness. On success, check the active business access mode in the `X-Node-Access-Mode` response header (`token`, `local` or `trusted_network`). |
 | `POST /v1/resolve` | Resolve a Xiaohongshu, WeChat or X link synchronously |
 | `POST /v1/jobs` | Submit a `summary`, `collect`, `read_images` or `essay` job |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | Job list / job status |

@@ -185,8 +185,10 @@ def test_search_failure(start, settings, caplog, status, code):
 
 def test_unconfigured_and_limits(start, fake_model):
     with start() as client:
-        job = submit(client)
-        assert job["error_code"] == "SEARCH_NOT_CONFIGURED" and not job["retryable"]
+        response = client.post("/v1/jobs", headers=AUTH, json={"kind": "essay"})
+        assert response.status_code == 503
+        assert response.json()["error_code"] == "SEARCH_NOT_CONFIGURED"
+        assert client.get("/v1/jobs", headers=AUTH).json()["total"] == 0
         assert not fake_model.requests
         for args in [
             {"prompt": "甲" * 201},

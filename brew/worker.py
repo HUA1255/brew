@@ -113,6 +113,15 @@ class Worker:
             thread.join(timeout=STOP_JOIN_TIMEOUT)
 
     # -- introspection -------------------------------------------------
+    def require_configured(self, kind: str) -> None:
+        """Check dependencies before accepting work or resuming stored jobs."""
+        if kind in ("summary", "essay") and not self._settings.summary_configured:
+            raise ApiError(503, "请配置文本模型和密钥", "MODEL_NOT_CONFIGURED", "model")
+        if kind == "read_images" and not self._settings.vision_configured:
+            raise ApiError(503, "请配置视觉模型和密钥", "MODEL_NOT_CONFIGURED", "model")
+        if kind == "essay" and not self._settings.search_configured:
+            raise ApiError(503, "请配置搜索服务和密钥", "SEARCH_NOT_CONFIGURED", "search")
+
     def submit(self, job_id: str) -> None:
         with self._queue_lock:
             self._queue.put(job_id)
@@ -159,6 +168,13 @@ class Worker:
     def _process(self, job_id: str) -> None:
         job = self._store.get(job_id)
         if job is None or job.status != "queued":
+            return
+
+        # Stored work may have been accepted under different settings.
+        try:
+            self.require_configured(job.kind)
+        except ApiError as exc:
+            self._store.fail(job_id, exc.detail, exc.error_code)
             return
 
         handler_name = JOB_KIND_HANDLERS.get(job.kind)

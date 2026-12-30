@@ -124,7 +124,7 @@ async def health(request: Request) -> HealthResponse:
     settings: Settings = request.app.state.settings
     store = request.app.state.store
     worker = request.app.state.worker
-    reachable = await _text_model_reachable(
+    reachable = settings.summary_configured and await _text_model_reachable(
         settings,
         request.app.state.llm_transport,
         request.app.state.llm_session_id,
@@ -145,7 +145,7 @@ async def health(request: Request) -> HealthResponse:
             ),
             vision=VisionModelHealth(
                 model=settings.vision_model,
-                configured=bool(settings.vision_model.strip()),
+                configured=settings.vision_configured,
             ),
         ),
         queue=QueueHealth(

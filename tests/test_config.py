@@ -23,7 +23,7 @@ def test_missing_required_env_vars_raise(monkeypatch):
 
     message = str(excinfo.value)
     assert message.startswith("缺少环境变量")
-    for name in ("BREW_API_TOKEN", "BREW_DATA_DIR", "BREW_OPENCODE_API_KEY"):
+    for name in ("BREW_API_TOKEN", "BREW_DATA_DIR"):
         assert name in message
 
 
@@ -148,3 +148,22 @@ def test_settings_can_be_built_from_the_contract_fields_alone(tmp_path):
         commit=None,
     )
     assert settings.log_dir is None
+
+
+def test_collect_only_needs_token_and_storage(monkeypatch, tmp_path):
+    _clear_brew_env(monkeypatch)
+    monkeypatch.setenv("BREW_API_TOKEN", "test")
+    monkeypatch.setenv("BREW_DATA_DIR", str(tmp_path))
+    assert Settings.from_env().opencode_api_key == ""
+
+
+@pytest.mark.parametrize("disabled", ["summary", "vision"])
+def test_blank_model_disables_only_that_model(monkeypatch, tmp_path, disabled):
+    _clear_brew_env(monkeypatch)
+    monkeypatch.setenv("BREW_API_TOKEN", "test")
+    monkeypatch.setenv("BREW_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BREW_OPENCODE_API_KEY", "example")
+    monkeypatch.setenv(f"BREW_{disabled.upper()}_MODEL", "")
+    config = Settings.from_env()
+    assert config.summary_configured == (disabled != "summary")
+    assert config.vision_configured == (disabled != "vision")

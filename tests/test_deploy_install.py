@@ -112,6 +112,8 @@ def test_dry_run_prints_plan_and_creates_nothing(tmp_path: Path) -> None:
     assert "http://127.0.0.1:17498/v1/health" in output
     for key in SETTINGS_KEYS:
         assert key in output, f"dry run did not mention {key}"
+    assert "BREW_OPENCODE_API_KEY (optional, collection only)" in output
+    assert "BREW_API_TOKEN (generated at install" in output
     assert "BREW_SETTINGS_FILE" in output
     assert "Inject every settings key" not in output
     assert "nothing was changed" in output
@@ -434,3 +436,20 @@ def test_install_script_parses_in_windows_powershell() -> None:
     )
     assert result.returncode == 0, result.stdout + result.stderr
     assert "parsed" in result.stdout
+
+
+@requires_windows
+def test_upgrade_keeps_explicitly_disabled_models(tmp_path: Path) -> None:
+    root = tmp_path / "BrewRoot"
+    settings_file = tmp_path / "settings.example"
+    settings_file.write_text(
+        "BREW_SUMMARY_MODEL=\nBREW_VISION_MODEL=\n",
+        encoding="utf-8",
+    )
+    result = _run_dry_run("-Root", str(root), "-SettingsPath", str(settings_file))
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    lines = [line.strip() for line in output.splitlines()]
+    assert "BREW_SUMMARY_MODEL=" in lines
+    assert "BREW_VISION_MODEL=" in lines
+    assert not root.exists()

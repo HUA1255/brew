@@ -18,6 +18,12 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 - `DELETE /v1/jobs/{id}/files/{file_id}`：删除一个已采集的文件。
 - `PUT /v1/xiaohongshu/cookies`：手动上传小红书 cookie（请求体 `{"cookie": "..."}`），只写不读，返回 `204`。
 
+### 采集与模型配置
+
+`ready` 表示存储可用。解析、采集和下载原图不依赖模型或搜索。仅在模型密钥和文本模型名均非空时，健康检查才发出文本探测请求并缓存 30 秒。未配置时 `model.text.reachable` 为 `false`。`model.vision.configured` 只检查模型密钥和视觉模型名，`search.configured` 单独检查服务商和搜索密钥。
+
+`summary` 和 `essay` 需要文本模型，`read_images` 需要视觉模型。提交或重试缺少相应配置的任务时返回 HTTP 503，`error_code` 为 `MODEL_NOT_CONFIGURED`，`stage` 为 `model`。`essay` 另需搜索，已配置文本模型但缺少搜索时返回 HTTP 503、`SEARCH_NOT_CONFIGURED` 和 `search`。两种情况都不会创建或重排任务。服务重启时，依赖缺失的未完成任务会标为失败且不可重试。
+
 ### 联网写作（essay）
 
 向 `POST /v1/jobs` 提交 `{"kind":"essay"}` 可自动选题。可选的 `prompt` 最多 200 字，`avoid_titles` 最多 100 个标题。例如：
@@ -256,7 +262,7 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 
 ### 复现边界情况
 
-- [无模型配置](../tests/samples/capabilities/no_models.json)只保留解析和采集就绪。这里演示拟议的降级行为，当前启动仍要求模型密钥。
+- [无模型配置](../tests/samples/capabilities/no_models.json)只保留解析和采集就绪。即使单独配置了搜索，联网写作仍需要文本模型。
 - [部分读图失败](../tests/samples/capabilities/partial_read.json)是现有任务结果。整体成功时仍需逐图检查错误，摘要材料只包含成功内容。
 - [附件不完整](../tests/samples/capabilities/incomplete_attachments.json)将采集时保存的必需文件编号与当前文件列表 `listing` 对照。这里只有 `listing` 是接口响应。第二份附件缺失，即使列表总数吻合也不能确认完整。确实无需图片时，必需文件集合为空。
 

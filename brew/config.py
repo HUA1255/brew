@@ -6,7 +6,7 @@ import os
 from dataclasses import dataclass, field
 from pathlib import Path
 
-_REQUIRED = ("BREW_API_TOKEN", "BREW_DATA_DIR", "BREW_OPENCODE_API_KEY")
+_REQUIRED = ("BREW_API_TOKEN", "BREW_DATA_DIR")
 
 
 def _read_env_file(path: Path) -> dict[str, str]:
@@ -62,6 +62,14 @@ class Settings:
     search_api_key: str = field(default="", repr=False)
 
     @property
+    def summary_configured(self) -> bool:
+        return bool(self.opencode_api_key.strip() and self.summary_model.strip())
+
+    @property
+    def vision_configured(self) -> bool:
+        return bool(self.opencode_api_key.strip() and self.vision_model.strip())
+
+    @property
     def search_configured(self) -> bool:
         return self.search_provider == "tavily" and bool(self.search_api_key.strip())
 
@@ -104,8 +112,8 @@ class Settings:
             cookie_file=cookie_file,
             opencode_base=get("BREW_OPENCODE_BASE") or "https://opencode.ai",
             opencode_api_key=get("BREW_OPENCODE_API_KEY") or "",
-            summary_model=get("BREW_SUMMARY_MODEL") or "deepseek-v4.1-flash",
-            vision_model=get("BREW_VISION_MODEL") or "qwen-vl-max",
+            summary_model=(get("BREW_SUMMARY_MODEL", "deepseek-v4.1-flash") or "").strip(),
+            vision_model=(get("BREW_VISION_MODEL", "qwen-vl-max") or "").strip(),
             http_timeout=float(get("BREW_HTTP_TIMEOUT") or "120"),
             retention_days=int(get("BREW_RETENTION_DAYS") or "30"),
             xhs_min_interval=float(get("BREW_XHS_MIN_INTERVAL") or "6.0"),

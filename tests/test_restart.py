@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 from helpers import AUTH, material, submit, wait_for, wait_terminal
 from brew.store import JobStore
@@ -115,3 +116,33 @@ def test_hung_worker_cannot_write_terminal_after_shutdown(
     assert job["status"] == "succeeded"
     assert job["stage"] == "done"
     assert result["result"]["markdown"] == "NEW"
+
+
+def test_restart_without_key_blocks_queued_work(settings, fake_model, start):
+    store = JobStore(settings.db_path)
+    job = store.create("summary", _request())
+    store.close()
+
+    with start(app_settings=replace(settings, opencode_api_key="")) as client:
+        result = wait_terminal(client, job.id)
+    assert result["status"] == "failed"
+    assert result["error_code"] == "MODEL_NOT_CONFIGURED"
+    assert not result["retryable"]
+    assert not fake_model.requests
+
+
+def test_retry_after_key_removed_preserves_failure(settings, fake_model, start):
+    fake_model.mode = "500"
+    with start() as client:
+        job_id = submit(client, [material("text", TRANSCRIPT)]).json()["id"]
+        failed = wait_terminal(client, job_id)
+        assert failed["retryable"]
+
+    fake_model.reset()
+    path = f"/v1/jobs/{job_id}"
+    with start(app_settings=replace(settings, opencode_api_key="")) as client:
+        response = client.post(path + "/retry", headers=AUTH)
+        assert response.status_code == 503
+        assert response.json()["error_code"] == "MODEL_NOT_CONFIGURED"
+        assert client.get(path, headers=AUTH).json() == failed
+    assert not fake_model.requests

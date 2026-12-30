@@ -21,12 +21,19 @@
 
 默认端口是 `17498`：`17496` 在部分 Windows 机器上被 IP Helper（iphlpsvc）占用，故避开它。
 
+## 纯采集与可选模型
+
+使用当前分支的安装脚本和服务代码，纯采集无需设置 `BREW_OPENCODE_API_KEY`。安装时会保留已有密钥，缺少时仍会读取同名环境变量。未配置密钥时，健康检查不会请求模型，解析、采集和下载原图照常可用。
+
+已有密钥时，省略模型名会采用默认值。要单独关闭文本模型或视觉模型，可在设置文件里写 `BREW_SUMMARY_MODEL=` 或 `BREW_VISION_MODEL=` 并重启。升级时保留这些空值。关闭文本模型也会关闭联网写作。旧版本仍要求密钥，回退前请核对配置。
+
 ## 开发：前台运行
 
 ```powershell
 uv sync
 $env:BREW_API_TOKEN = "换成一个随机串"
 $env:BREW_DATA_DIR = "C:\Brew\data"
+# 纯采集省略下一行
 $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"
 uv run python -m brew.server --host 0.0.0.0 --port 17498
 ```
@@ -70,6 +77,7 @@ DryRun 不会打印 `BREW_API_TOKEN` / `BREW_OPENCODE_API_KEY` 的值，只会�
 从仓库目录以管理员身份运行：
 
 ```powershell
+# 纯采集省略下一行
 $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 settings 文件
 .\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -VisionModel deepseek-v4.1-flash
 ```
@@ -154,7 +162,7 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 |---|---|---|
 | `BREW_API_TOKEN` | 必填 | 所有接口的 Bearer token；安装时自动生成 |
 | `BREW_DATA_DIR` | 必填 | 数据目录（SQLite 等） |
-| `BREW_OPENCODE_API_KEY` | 必填 | opencode go API key；首次安装前必须准备好 |
+| `BREW_OPENCODE_API_KEY` | 空 | 读图、摘要、联网写作需要 |
 | `BREW_SEARCH_PROVIDER` | `tavily` | 文章检索服务，目前只支持 Tavily |
 | `BREW_SEARCH_API_KEY` | 空 | 仅联网写作需要，预演不显示密钥 |
 | `BREW_SECRETS_DIR` | `<BREW_DATA_DIR>/../secrets` | 密钥目录 |

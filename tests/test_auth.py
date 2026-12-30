@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from helpers import AUTH, TOKEN, UNKNOWN_JOB_ID
 
 ROUTES = [
     ("GET", "/v1/health"),
+    ("POST", "/v1/resolve"),
     ("POST", "/v1/jobs"),
     ("GET", "/v1/jobs"),
     ("GET", f"/v1/jobs/{UNKNOWN_JOB_ID}"),
@@ -118,3 +121,73 @@ def test_empty_bearer_token_is_invalid(start):
 
     assert response.status_code == 401
     assert response.json()["error_code"] == "AUTH_INVALID_TOKEN"
+
+
+BUSINESS = {"Authorization": "Bearer example-business"}
+
+
+def test_business_token_can_submit_but_cannot_change_cookie(start, settings):
+    with start(app_settings=replace(settings, business_token="example-business")) as client:
+        assert client.post("/v1/jobs", json=VALID_BODY, headers=BUSINESS).status_code == 201
+        response = client.put(
+            "/v1/xiaohongshu/cookies",
+            content=b"{",
+            headers={**BUSINESS, "Content-Type": "application/json", "X-Role": "admin"},
+        )
+        assert response.status_code == 403
+        assert response.json() == {
+            "detail": "Administrative access required",
+            "error_code": "AUTH_FORBIDDEN",
+            "stage": "auth",
+        }
+
+
+@pytest.mark.parametrize("method,path", ROUTES)
+def test_business_access_by_route(start, settings, method, path):
+    headers = {**BUSINESS, "X-Forwarded-For": "127.0.0.1", "X-Role": "admin"}
+    with start(app_settings=replace(settings, business_token="example-business")) as client:
+        response = client.request(method, path, headers=headers)
+        if method in {"PUT", "DELETE"} or path.endswith("/cancel"):
+            assert response.status_code == 403
+            assert response.json()["error_code"] == "AUTH_FORBIDDEN"
+        else:
+            assert response.status_code in {200, 404, 422}
+
+
+@pytest.mark.parametrize(
+    "values",
+    [
+        [AUTH["Authorization"], BUSINESS["Authorization"]],
+        [BUSINESS["Authorization"], AUTH["Authorization"]],
+        [AUTH["Authorization"], AUTH["Authorization"]],
+        [b"Bearer \xff"],
+        ["Bearer "],
+        ["Bearer  example-business"],
+    ],
+)
+def test_ambiguous_or_malformed_admin_credentials(start, settings, values):
+    headers = [("Authorization", value) for value in values]
+    with start(app_settings=replace(settings, business_token="example-business")) as client:
+        response = client.delete(f"/v1/jobs/{UNKNOWN_JOB_ID}", headers=headers)
+        assert response.status_code == 401
+        assert response.headers["www-authenticate"] == "Bearer"
+        assert response.json()["error_code"] == "AUTH_INVALID_TOKEN"
+
+
+@pytest.mark.parametrize("key", ["business_token", "access_token", "admin_token"])
+def test_sensitive_route_rejects_url_credentials(start, key):
+    with start() as client:
+        response = client.delete(f"/v1/jobs/{UNKNOWN_JOB_ID}?{key}=example", headers=AUTH)
+        assert response.status_code == 401
+        assert response.json()["error_code"] == "AUTH_QUERY_TOKEN_REJECTED"
+
+
+def test_forwarding_headers_cannot_replace_authentication(start):
+    with start() as client:
+        response = client.put(
+            "/v1/xiaohongshu/cookies",
+            headers={"X-Forwarded-For": "127.0.0.1", "X-Role": "admin"},
+            json={"cookie": "example=synthetic"},
+        )
+        assert response.status_code == 401
+        assert response.json()["error_code"] == "AUTH_REQUIRED"

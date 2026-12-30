@@ -11,6 +11,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from brew.auth import ADMIN_RESPONSES
 from brew.xhs.cookies import MAX_COOKIE_BYTES
 
 router = APIRouter()
@@ -34,7 +35,7 @@ class CookieUploadRequest(BaseModel):
         return cookie
 
 
-@router.put("/xiaohongshu/cookies", status_code=204)
+@router.put("/xiaohongshu/cookies", status_code=204, responses=ADMIN_RESPONSES)
 async def upload_cookie(payload: CookieUploadRequest, request: Request) -> Response:
     request.app.state.cookie_store.save_uploaded(payload.cookie)
     return Response(status_code=204)

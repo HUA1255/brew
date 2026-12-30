@@ -303,6 +303,10 @@ def test_dry_run_never_prints_existing_secrets(tmp_path: Path) -> None:
     api_key_value = "dry-run-key-do-not-print"
     settings_file.write_text(
         "BREW_API_TOKEN=" + token_value + "\n"
+        "BREW_BUSINESS_TOKEN=example-sensitive-business\n"
+        "BREW_X_MEDIA_PROXY=https://example-sensitive-proxy.example\n"
+        "BREW_OPENCODE_BASE=https://gateway.example/?key=example-sensitive-query\n"
+        "CUSTOM_SETTING=example-sensitive-custom\n"
         "BREW_SEARCH_PROVIDER=tavily\nBREW_SEARCH_API_KEY=dry-run-search-secret\n"
         "BREW_OPENCODE_API_KEY=" + api_key_value + "\n",
         encoding="utf-8",
@@ -314,6 +318,8 @@ def test_dry_run_never_prints_existing_secrets(tmp_path: Path) -> None:
 
     output = _combined_output(result)
     assert result.returncode == 0, output
+    assert "example-sensitive-" not in output
+    assert "BREW_BUSINESS_TOKEN (preserved" in output
     assert token_value not in output
     assert api_key_value not in output
     assert "dry-run-search-secret" not in output

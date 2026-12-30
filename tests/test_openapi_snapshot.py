@@ -231,3 +231,18 @@ def test_job_submission_and_retry_document_missing_dependencies():
         assert set(_component(schema, body["$ref"])["required"]) == {
             "detail", "error_code", "stage"
         }
+
+
+def test_sensitive_operations_document_forbidden():
+    paths = _schema()["paths"]
+    for path, verb in [
+        ("/v1/jobs/{job_id}/cancel", "post"),
+        ("/v1/jobs/{job_id}", "delete"),
+        ("/v1/jobs/{job_id}/files/{file_id}", "delete"),
+        ("/v1/xiaohongshu/cookies", "put"),
+    ]:
+        response = paths[path][verb]["responses"]["403"]
+        assert "AUTH_FORBIDDEN" in response["description"]
+        assert response["content"]["application/json"]["schema"] == {
+            "$ref": "#/components/schemas/ErrorResponse"
+        }

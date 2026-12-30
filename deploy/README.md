@@ -70,7 +70,7 @@ pwsh -File deploy/install.ps1 -DryRun -Root 'C:\Brew' -Port 17498
 .\deploy\install.ps1 -DryRun -Root D:\Brew -Port 18000 -ServiceName BrewDev -BindAddress 127.0.0.1
 ```
 
-DryRun 不会打印 `BREW_API_TOKEN` / `BREW_OPENCODE_API_KEY` 的值，只会说明是「保留」还是「安装时生成」。
+预演只显示已知的非敏感设置值。令牌、密钥、代理地址和自定义设置的值不会打印。网关地址中有用户信息、查询串或片段时也会隐藏。
 
 ### 首次安装
 
@@ -161,6 +161,7 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `BREW_API_TOKEN` | 必填 | 所有接口的 Bearer token；安装时自动生成 |
+| `BREW_BUSINESS_TOKEN` | 未设置 | 可选的[受限业务令牌](../docs/api.md#访问权限)。不用时省略此项，沿用原全权令牌。显式留空或与全权令牌相同会拒绝启动。 |
 | `BREW_DATA_DIR` | 必填 | 数据目录（SQLite 等） |
 | `BREW_OPENCODE_API_KEY` | 空 | 读图、摘要、联网写作需要 |
 | `BREW_SEARCH_PROVIDER` | `tavily` | 文章检索服务，目前只支持 Tavily |
@@ -183,5 +184,7 @@ Remove-Item C:\Brew -Recurse -Force   # 连同 data / logs / secrets 一起删�
 | `BREW_ROOT` | 空 | 部署根目录，用于找 `secrets/settings.env` |
 
 ## 日志
+
+`python -m brew.server` 关闭 Uvicorn 的逐请求访问日志，避免记录 URL 中的查询参数。启动、错误和应用日志仍会输出。自行配置反向代理时也应避免记录查询参数。
 
 服务写 `<BREW_LOG_DIR>/brew-server.log`，UTF-8，按 10 MiB 轮转、保留 5 份。

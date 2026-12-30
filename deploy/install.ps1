@@ -825,17 +825,26 @@ function Show-SettingsPlan {
     )
     Write-Info "Settings file: $Path"
     Write-Info 'Keys (secret values are never printed):'
+    # Upgrades preserve arbitrary keys, including credentials and proxy URLs.
+    $visible = @(
+        'BREW_ROOT', 'BREW_DATA_DIR', 'BREW_SECRETS_DIR', 'BREW_LOG_DIR',
+        'BREW_HOST', 'BREW_PORT', 'BREW_GIT_COMMIT', 'BREW_OPENCODE_BASE',
+        'BREW_SUMMARY_MODEL', 'BREW_VISION_MODEL', 'BREW_RETENTION_DAYS',
+        'BREW_XHS_MIN_INTERVAL', 'BREW_SEARCH_PROVIDER'
+    )
     foreach ($key in $Values.Keys) {
-        if ($key -eq 'BREW_SEARCH_API_KEY') {
-            if (-not [string]::IsNullOrWhiteSpace([string]$Values[$key])) {
-                Write-Info '  BREW_SEARCH_API_KEY (preserved, value not printed)'
-            }
-            continue
+        if ($key -in @('BREW_SEARCH_API_KEY', 'BREW_BUSINESS_TOKEN') -and
+            -not [string]::IsNullOrWhiteSpace([string]$Values[$key])) {
+            Write-Info "  $key (preserved, value not printed)"
         }
-        if ($key -eq 'BREW_API_TOKEN' -or $key -eq 'BREW_OPENCODE_API_KEY') {
+        if ($key -notin $visible) {
             continue
         }
         $value = [string]($Values[$key])
+        if ($key -eq 'BREW_OPENCODE_BASE' -and $value -match '[@?#]') {
+            Write-Info "  $key (URL may contain credentials, value not printed)"
+            continue
+        }
         if ($key -eq 'BREW_GIT_COMMIT' -and -not $value) {
             $value = '(resolved from the checkout during install)'
         }

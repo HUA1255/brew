@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator
 
 from brew.api.files import FileMetadata
 from brew.api.schemas import NoteMetadata, WechatArticle, XPost
+from brew.auth import ADMIN_RESPONSES
 from brew.errors import ApiError, ErrorResponse
 from brew.jobs import SUPPORTED_KINDS, TERMINAL_STATUSES
 from brew.store import JobStore
@@ -349,7 +350,9 @@ RETRY_NOT_ALLOWED = "只有失败且可重试的任务才能重试"
 CANCEL_NOT_ALLOWED = "只有排队中或运行中的任务可以取消"
 
 
-@router.post("/jobs/{job_id}/cancel", response_model=JobResponse)
+@router.post(
+    "/jobs/{job_id}/cancel", response_model=JobResponse, responses=ADMIN_RESPONSES
+)
 def cancel_job(job_id: str, request: Request) -> dict[str, Any]:
     store = _store(request)
     job = _get_or_404(store, job_id, "cancel")
@@ -379,7 +382,12 @@ def retry_job(job_id: str, request: Request) -> dict[str, Any]:
     return retried.public()
 
 
-@router.delete("/jobs/{job_id}", status_code=204, response_class=Response)
+@router.delete(
+    "/jobs/{job_id}",
+    status_code=204,
+    response_class=Response,
+    responses=ADMIN_RESPONSES,
+)
 def delete_job(job_id: str, request: Request) -> Response:
     store = _store(request)
     job = _get_or_404(store, job_id, "delete")

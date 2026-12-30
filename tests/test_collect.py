@@ -560,3 +560,14 @@ def test_collect_jobs_are_listed_by_kind(start, fake_fetcher):
     assert body["items"][0]["kind"] == "collect"
 
 
+
+
+def test_collect_rejects_redirect_to_another_note_before_download(start, fake_fetcher):
+    fake_fetcher.add_page(VIDEO_URL, sample("image_note.html"), final_url=IMAGE_URL)
+    with start() as client:
+        job, _, _ = run_collect(client, VIDEO_URL)
+
+    assert job["status"] == "failed"
+    assert job["error_code"] == "UNSUPPORTED_URL"
+    assert not job["retryable"]
+    assert fake_fetcher.byte_calls == []

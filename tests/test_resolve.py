@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from pathlib import Path
 
@@ -76,6 +77,7 @@ def test_resolve_image_note_from_long_url_with_xsec_token(start, fake_fetcher):
         "platform": "xiaohongshu",
         "kind": "image",
         "canonical_url": IMAGE_URL,
+        "note_id": IMAGE_ID,
         "title": "周末散步",
         "author": "小林",
         "published_at": "2025-11-24T16:00:00+00:00",
@@ -169,6 +171,7 @@ def test_resolve_rednote_explore_url(start, fake_fetcher):
         "platform": "xiaohongshu",
         "kind": "image",
         "canonical_url": REDNOTE_URL,
+        "note_id": REDNOTE_ID,
         "title": "红笔记",
         "author": "小红",
         "published_at": "2025-11-30T10:53:20+00:00",
@@ -191,6 +194,7 @@ def test_resolve_video_note_prefers_origin_video_key(start, fake_fetcher):
         "platform": "xiaohongshu",
         "kind": "video",
         "canonical_url": VIDEO_ORIGIN_URL,
+        "note_id": VIDEO_ORIGIN_ID,
         "title": "海边日落",
         "author": "阿海",
         "published_at": "2025-11-25T19:46:40+00:00",
@@ -432,3 +436,157 @@ def test_resolve_requires_a_valid_bearer_token(start, headers, code):
     assert body["error_code"] == code
     assert body["stage"] == "auth"
     assert response.headers["www-authenticate"] == "Bearer"
+
+
+def state_page(details, mobile=None):
+    state = {"note": {"noteDetailMap": details}}
+    if mobile:
+        state["noteData"] = {"data": {"noteData": mobile}}
+    return f"<script>window.__INITIAL_STATE__={json.dumps(state)}</script>"
+
+
+def video(note_id, key):
+    return {
+        "noteId": note_id,
+        "type": "video",
+        "imageList": [{}],
+        "video": {"consumer": {"originVideoKey": key}},
+    }
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+@pytest.mark.parametrize("layout", ["dict", "pairs", "list", "mobile"])
+def test_short_link_selects_target_video(start, fake_fetcher, reverse, layout):
+    short = "https://xhslink.cn/example"
+    entries = [
+        (IMAGE_ID, {"note": video(IMAGE_ID, "target")}),
+        (MIXED_ID, {"note": video(MIXED_ID, "other")}),
+    ]
+    if reverse:
+        entries.reverse()
+    pages = {
+        "dict": state_page(dict(entries)),
+        "pairs": state_page(entries),
+        "list": state_page([value["note"] for _, value in entries]),
+        "mobile": state_page(entries, mobile=video(LIVE_ID, "default")),
+    }
+    fake_fetcher.add_page(short, pages[layout], final_url=IMAGE_URL)
+    with start() as client:
+        body = resolve(client, short).json()
+    assert body["note_id"] == IMAGE_ID
+    assert body["video_url"].endswith("/target")
+
+
+@pytest.mark.parametrize(
+    ("details", "mobile"),
+    [
+        ({IMAGE_ID: {"note": video(MIXED_ID, "other")}}, None),
+        ([], video(MIXED_ID, "other")),
+        ([video(MIXED_ID, "other")], None),
+        ([video(IMAGE_ID, "one"), video(IMAGE_ID, "two")], None),
+        ([[IMAGE_ID, video(IMAGE_ID, "one")]], video(IMAGE_ID, "two")),
+        ([video(None, "missing")], None),
+        ({}, None),
+        ([], None),
+        ({MIXED_ID: {"note": video(IMAGE_ID, "wrong-key")}}, None),
+        ([[MIXED_ID, video(IMAGE_ID, "wrong-key")]], None),
+        ({IMAGE_ID: {"note": video(MIXED_ID, "other")}}, video(IMAGE_ID, "one")),
+    ],
+)
+def test_resolve_requires_one_matching_object(start, fake_fetcher, details, mobile):
+    fake_fetcher.add_page(IMAGE_URL, state_page(details, mobile), final_url=IMAGE_URL)
+    with start() as client:
+        response = resolve(client, IMAGE_URL)
+    assert_error(response, 400, "UNSUPPORTED_URL")
+    assert "xhscdn" not in response.text
+    assert "TOKEN_IMAGE" not in response.text
+
+
+@pytest.mark.parametrize(
+    "details",
+    [
+        '{"A":{"noteId":"B"},"A":{"noteId":"A","type":"normal","imageList":[{}]}}',
+        '{"A":{"noteId":"B","noteId":"A","type":"normal","imageList":[{}]}}',
+    ],
+)
+def test_resolve_rejects_duplicate_keys(start, fake_fetcher, details):
+    url = "https://www.xiaohongshu.com/explore/A"
+    page = (
+        '<script>window.__INITIAL_STATE__={"note":{"noteDetailMap":'
+        + details
+        + '}}</script>'
+    )
+    fake_fetcher.add_page(url, page, final_url=url)
+    with start() as client:
+        response = resolve(client, url)
+    assert_error(response, 400, "UNSUPPORTED_URL")
+
+
+def test_resolve_rejects_multiple_target_states(start, fake_fetcher):
+    first = state_page([video(IMAGE_ID, "one")])
+    second = state_page([], mobile=video(IMAGE_ID, "two"))
+    fake_fetcher.add_page(IMAGE_URL, first + second, final_url=IMAGE_URL)
+    with start() as client:
+        response = resolve(client, IMAGE_URL)
+    assert_error(response, 400, "UNSUPPORTED_URL")
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_resolve_selects_unique_target_across_scripts(start, fake_fetcher, reverse):
+    target = state_page([video(IMAGE_ID, "target")])
+    other = state_page([], mobile=video(MIXED_ID, "other"))
+    page = other + target if reverse else target + other
+    fake_fetcher.add_page(IMAGE_URL, page, final_url=IMAGE_URL)
+    with start() as client:
+        body = resolve(client, IMAGE_URL).json()
+    assert body["note_id"] == IMAGE_ID
+    assert body["video_url"].endswith("/target")
+
+
+@pytest.mark.parametrize(
+    "login_url",
+    ["https://xhslink.cn/login", "https://www.xiaohongshu.com/website-login"],
+)
+def test_guest_retry_can_expand_after_login_page(start, fake_fetcher, login_url):
+    short = "https://xhslink.cn/example"
+    fake_fetcher.add_page(short, sample("login.html"), final_url=login_url)
+    fake_fetcher.add_page(
+        "https://www.xiaohongshu.com/", "<html></html>", set_cookie={"a1": "guest"}
+    )
+    fake_fetcher.add_next_page(short, sample("image_note.html"), final_url=IMAGE_URL)
+    with start() as client:
+        response = resolve(client, short)
+    assert response.status_code == 200, response.text
+    assert response.json()["note_id"] == IMAGE_ID
+
+
+@pytest.mark.parametrize("blocked_url", [IMAGE_URL, IMAGE_URL + "&redirectPath=%2F"])
+def test_guest_retry_keeps_short_link_destination(start, fake_fetcher, blocked_url):
+    short = "https://xhslink.cn/example"
+    fake_fetcher.add_page(short, sample("verify.html"), final_url=blocked_url)
+    fake_fetcher.add_page(
+        "https://www.xiaohongshu.com/", "<html></html>", set_cookie={"a1": "guest"}
+    )
+    fake_fetcher.add_next_page(
+        short, sample("video_origin.html"), final_url=VIDEO_ORIGIN_URL
+    )
+    with start() as client:
+        response = resolve(client, short)
+    assert_error(response, 400, "UNSUPPORTED_URL")
+
+
+def test_refresh_rechecks_note_before_returning_new_video(start, fake_fetcher):
+    short = "https://xhslink.cn/example"
+    fake_fetcher.add_page(short, sample("video_origin.html"), final_url=VIDEO_ORIGIN_URL)
+    fresh = state_page([video(VIDEO_ORIGIN_ID, "fresh"), video(MIXED_ID, "other")])
+    fake_fetcher.add_page(VIDEO_ORIGIN_URL, fresh, final_url=VIDEO_ORIGIN_URL)
+    fake_fetcher.add_next_page(
+        VIDEO_ORIGIN_URL, sample("mixed_note.html"), final_url=VIDEO_ORIGIN_URL
+    )
+    with start() as client:
+        first = resolve(client, short).json()
+        updated = resolve(client, first["canonical_url"]).json()
+        conflict = resolve(client, first["canonical_url"])
+    assert updated["note_id"] == first["note_id"] == VIDEO_ORIGIN_ID
+    assert updated["video_url"].endswith("/fresh")
+    assert_error(conflict, 400, "UNSUPPORTED_URL")

@@ -114,6 +114,10 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 
 访问模式、受信来源、监听地址、端口、模型、网关、保留期和间隔的优先级：**命令行参数 > 已有 `settings.env` > 内置默认值**。升级时不传这些参数就保留文件里的现有值；`-DryRun` 不打印受信来源和令牌值。
 
+安装器在停止旧服务前核对监听地址。Windows 上的非回环具体地址必须仍是本机可用的单播地址。地址失效或无法确认时，请先核实网络配置，再显式指定新的 `-BindAddress`。预演不请求健康接口，非 Windows 平台预演无法核对地址归属。
+
+写回时，未修改的设置沿用原始赋值行，包括引号、引号内的空白和自定义项。相同键重复时以最后一项为准。
+
 安装器只支持固定目录布局。已有根目录、数据、密钥或日志目录与目标布局冲突时，预检在停止服务前退出。请核对根目录参数与配置文件，自定义布局请使用手动部署。
 
 预检后若配置文件被创建、修改或删除，写入时会中止安装，保留当前文件状态。此时旧服务可能已停止，请核对改动后重新运行安装器。
@@ -128,7 +132,7 @@ $env:BREW_OPENCODE_API_KEY = "opencode go 的 key"   # 也可以提前写进 set
 6. 合并预检时读取的 `secrets\settings.env`：已有的 `BREW_API_TOKEN`、`BREW_OPENCODE_API_KEY` 和其他自定义键保留；模型、网关、保留期和间隔按参数 > 文件 > 默认值取值；没有 token 时生成随机 token。文件以 UTF-8 无 BOM 写入。
 7. 把 `secrets` 目录 ACL 收紧到 SYSTEM + Administrators。
 8. 渲染 `secrets\winsw\BrewService.xml`（服务 `Brew`、自动启动、崩溃 5 秒后重启、日志轮转）：服务环境变量注入 `BREW_MANAGED_SERVICE=1`、`BREW_SETTINGS_FILE`（指向 `<root>\secrets\settings.env`）和 `PYTHONUTF8`/`PYTHONIOENCODING`；token、模型 key 只存在于 settings 文件，XML 里没有第二份副本。从固定地址下载 WinSW 2.12.0 并校验 SHA256（或用 `-WinSwSource`）。
-9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。
+9. 注册并启动服务，然后用 Bearer token 轮询 `/v1/health`，直到 200 或超时。健康检查直接连接本机 IP，通配地址或 `localhost` 使用回环 IP。每次检查都先确认服务正在运行，并核对已建立连接的服务端进程属于本次安装的 WinSW 服务，再在同一连接上发送令牌。无法确认时不发送令牌，不走代理，不跟随重定向。超时后请检查服务状态、监听地址与端口，以及系统是否能查询 TCP 连接和进程归属。
 
 ### 启用联网写作
 

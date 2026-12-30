@@ -533,10 +533,21 @@ def test_rollback_refuses_to_reset_custom_layout_before_stop(tmp_path, key):
 
 @requires_windows
 @pytest.mark.parametrize("change", ["rotate", "create", "remove", "keep", "new"])
-def test_install_only_writes_unchanged_settings(tmp_path, change):
+def test_install_only_writes_unchanged_settings(tmp_path, change, monkeypatch):
+    from brew.config import Settings
+
     cfg = tmp_path / "settings.example"
     if change not in {"create", "new"}:
-        cfg.write_text("BREW_API_TOKEN=sample-old", encoding="utf-8")
+        cfg.write_text(
+            "BREW_API_TOKEN=sample-old\n"
+            "BREW_DATA_DIR=data\nBREW_HOST=127.0.0.1\n"
+            'BREW_OPENCODE_BASE="  kept  "\n'
+            "BREW_ACCESS_MODE='local'\n"
+            'Keys="custom field"\n'
+            'CUSTOM = "  kept  "\n'
+            "BREW_OPENCODE_API_KEY='\"inside\"'\n",
+            encoding="utf-8",
+        )
     command = """
         $ErrorActionPreference = 'Stop'
         . ./deploy/settings-file.ps1
@@ -560,10 +571,123 @@ def test_install_only_writes_unchanged_settings(tmp_path, change):
         assert result.returncode == 0, result.stderr
         assert "BREW_ACCESS_MODE=token" in cfg.read_text()
         if change == "keep":
-            assert "BREW_API_TOKEN=sample-old" in cfg.read_text()
+            resulting = cfg.read_text()
+            assert "BREW_API_TOKEN=sample-old" in resulting
+            assert "BREW_ACCESS_MODE='local'" not in resulting
+            for name in list(os.environ):
+                if name.startswith("BREW_"):
+                    monkeypatch.delenv(name)
+            monkeypatch.setenv("BREW_SETTINGS_FILE", str(cfg))
+            settings = Settings.from_env()
+            assert settings.opencode_base == "  kept  "
+            assert settings.opencode_api_key == '"inside"'
+            assert 'Keys="custom field"\n' in resulting
+            assert 'CUSTOM = "  kept  "\n' in resulting
     else:
         assert result.returncode != 0
         if change == "remove":
             assert not cfg.exists()
         else:
             assert cfg.read_text() == "BREW_API_TOKEN=sample-new"
+
+
+@requires_windows
+def test_stale_bind_rejected_before_service_stop(tmp_path):
+    cfg = tmp_path / "settings.example"
+    cfg.write_text("BREW_HOST=192.0.2.8\n")
+    command = """
+        $ErrorActionPreference = 'Stop'
+        function Get-NetIPAddress { [pscustomobject]@{IPAddress='192.0.2.9'} }
+        & ./deploy/install.ps1 -DryRun -SettingsPath $env:TEST_FILE -Root $env:TEST_ROOT
+    """
+    result = subprocess.run(
+        [_require_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+         "Bypass", "-Command", command],
+        cwd=REPO_ROOT, env=dict(_clean_environment(), TEST_FILE=str(cfg), TEST_ROOT=str(tmp_path)),
+        capture_output=True, timeout=30,
+    )
+    assert result.returncode != 0
+    assert b"BREW_HOST" in result.stderr
+    assert b"Stopping a previously installed service" not in result.stdout
+    assert cfg.read_text() == "BREW_HOST=192.0.2.8\n"
+
+
+@requires_windows
+@pytest.mark.parametrize("case", ["wrong-owner", "ok", "ok6", "redirect", "reused-pid"])
+def test_health_only_authorizes_service_connection(case):
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from threading import Thread
+
+    requests = []
+    ipv6 = case == "ok6"
+
+    class LoopbackServer(HTTPServer):
+        address_family = socket.AF_INET6 if ipv6 else socket.AF_INET
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests.append((self.path, self.headers.get("Authorization")))
+            if case == "redirect" and self.path == "/v1/health":
+                self.send_response(307)
+                self.send_header("Location", "/other")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"status":"ok"}')
+
+        def log_message(self, *args):
+            pass
+
+    command = """
+        $ErrorActionPreference = 'Stop'
+        Set-StrictMode -Version 2.0
+        . ./deploy/service-health.ps1
+        function Get-CimInstance {
+            param($ClassName, $Filter, $Property)
+            if ($ClassName -eq 'Win32_Service') {
+                return [pscustomobject]@{Name='Example'; State='Running'; ProcessId=42}
+            }
+            if ($ClassName -ne 'Win32_Process') { throw 'Unexpected lookup' }
+            if ($Filter -eq "ProcessId=$env:SERVER_PID") {
+                return [pscustomobject]@{
+                    ParentProcessId=42; CreationDate=[datetime]'2024-01-02'
+                }
+            }
+            if ($Filter -eq 'ProcessId=42') {
+                return [pscustomobject]@{
+                    ExecutablePath='example.exe'; CreationDate=[datetime]$env:TEST_DATE
+                }
+            }
+        }
+        $url = "http://$($env:TEST_HOST):$env:TEST_PORT"
+        [Net.WebRequest]::DefaultWebProxy = [Net.WebProxy]::new($url, $false)
+        $result = Wait-BrewHealth -Url "$url/v1/health" -Token sample -TimeoutSeconds 2 -Name Example -WinSwExecutable example.exe
+        $result.status
+    """
+    with LoopbackServer(("::1" if ipv6 else "127.0.0.1", 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            result = subprocess.run(
+                [_require_powershell(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                 "Bypass", "-Command", command],
+                cwd=REPO_ROOT, env=dict(
+                    _clean_environment(), TEST_HOST="[::1]" if ipv6 else "127.0.0.1",
+                    TEST_DATE="2025-01-01" if case == "reused-pid" else "2024-01-01",
+                    TEST_PORT=str(server.server_port),
+                    SERVER_PID="0" if case == "wrong-owner" else str(os.getpid()),
+                ),
+                capture_output=True, timeout=30,
+            )
+        finally:
+            server.shutdown()
+            thread.join()
+    if case in ("wrong-owner", "reused-pid"):
+        assert requests == []
+    else:
+        assert requests and set(requests) == {("/v1/health", "Bearer sample")}
+    if case in ("ok", "ok6"):
+        assert result.returncode == 0 and b"ok" in result.stdout, result.stderr
+    else:
+        assert result.returncode != 0

@@ -345,6 +345,7 @@ function New-BrewToken {
 }
 
 . (Join-Path $PSScriptRoot 'settings-file.ps1')
+. (Join-Path $PSScriptRoot 'service-health.ps1')
 
 # The renderer is a separate file so deployment tests can load it alone.
 . (Join-Path $PSScriptRoot 'render-service-xml.ps1')
@@ -709,27 +710,6 @@ function Install-BrewService {
     }
 }
 
-function Wait-BrewHealth {
-    param([string]$Url, [string]$Token, [int]$TimeoutSeconds)
-    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
-    $lastError = 'no response yet'
-    while ((Get-Date) -lt $deadline) {
-        try {
-            $headers = @{ Authorization = "Bearer $Token" }
-            $response = Invoke-WebRequest -Uri $Url -UseBasicParsing -Headers $headers -TimeoutSec 5
-            if ($response.StatusCode -eq 200) {
-                return ($response.Content | ConvertFrom-Json)
-            }
-            $lastError = "HTTP $($response.StatusCode)"
-        }
-        catch {
-            $lastError = $_.Exception.Message
-        }
-        Start-Sleep -Seconds 2
-    }
-    throw "Health check failed for $Url within $TimeoutSeconds seconds. Last error: $lastError"
-}
-
 function Show-FailureContext {
     param([string]$Name, [string]$LogDirectory)
     $null = Invoke-NativeCapture -FilePath 'sc.exe' -Arguments @('query', $Name)
@@ -805,7 +785,7 @@ function Show-SettingsPlan {
         'BREW_SUMMARY_MODEL', 'BREW_VISION_MODEL', 'BREW_RETENTION_DAYS',
         'BREW_XHS_MIN_INTERVAL', 'BREW_SEARCH_PROVIDER', 'BREW_ACCESS_MODE'
     )
-    foreach ($key in $Values.Keys) {
+    foreach ($key in $Values.psbase.Keys) {
         if ($key -in @('BREW_SEARCH_API_KEY', 'BREW_BUSINESS_TOKEN') -and
             -not [string]::IsNullOrWhiteSpace([string]$Values[$key])) {
             Write-Info "  $key (preserved, value not printed)"
@@ -890,6 +870,12 @@ if ($BindAddress -ne 'localhost' -or $AccessMode -eq 'local') {
     }
     $BindAddress = $bindIp.ToString()
 }
+if ($IsDryRun -and -not $script:IsWindowsHost) {
+    Write-Warn 'Cannot verify BREW_HOST ownership outside Windows.'
+}
+else {
+    Assert-LocalBind -Address $BindAddress
+}
 if ($settings.Contains('BREW_BUSINESS_TOKEN')) {
     $biz = $settings['BREW_BUSINESS_TOKEN']
     if ($biz -cnotmatch '^[!-~]+\z' -or $biz -ceq ([string]$settings['BREW_API_TOKEN']).Trim()) {
@@ -950,7 +936,7 @@ if ($BindAddress -eq '::') {
 elseif ($BindAddress.Contains(':')) {
     $healthHost = "[$BindAddress]"
 }
-elseif ($BindAddress -eq '0.0.0.0') {
+elseif ($BindAddress -in '0.0.0.0', 'localhost') {
     $healthHost = '127.0.0.1'
 }
 $healthUrl = "http://${healthHost}:$Port/v1/health"
@@ -1194,7 +1180,7 @@ else {
     if ($apiKeyFromEnv) {
         Write-Ok 'Wrote BREW_OPENCODE_API_KEY from the environment.'
     }
-    Write-Ok "Wrote settings keys: $(@($settings.Keys) -join ', ')."
+    Write-Ok "Wrote settings keys: $(@($settings.psbase.Keys) -join ', ')."
     $settingsDir = Split-Path -Parent $SettingsPath
     if ($settingsDir -and -not (Test-PathPrefix -Path $SettingsPath -Prefix $SecretsDirectory)) {
         Write-Warn "SettingsPath is outside $SecretsDirectory; the private ACL only covers $SecretsDirectory."
@@ -1239,7 +1225,8 @@ if ($IsDryRun) {
 else {
     $token = [string]($settings['BREW_API_TOKEN'])
     try {
-        $health = Wait-BrewHealth -Url $healthUrl -Token $token -TimeoutSeconds $HealthTimeoutSeconds
+        $health = Wait-BrewHealth -Url $healthUrl -Token $token -TimeoutSeconds $HealthTimeoutSeconds `
+            -Name $ServiceName -WinSwExecutable $WinSwExecutable
     }
     catch {
         Write-Warn $_.Exception.Message

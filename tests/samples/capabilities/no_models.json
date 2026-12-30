@@ -54,6 +54,11 @@
       "accepts": ["essay.prompt", "essay.avoid_titles"],
       "produces": ["essay.md", "references.json"],
       "execution": "job",
+      "search": {
+        "accepts": ["search.query"],
+        "produces": ["link.url"],
+        "ready": true
+      },
       "data_use": ["external_search", "external_site", "external_text_model"],
       "ready": false
     }

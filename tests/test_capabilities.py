@@ -68,13 +68,29 @@ BINDINGS = {
 }
 
 
-def test_no_models_only_disables_model_dependent_work():
+@pytest.mark.parametrize(
+    "name, search_ready, model_ready",
+    [("manifest", False, True), ("no_models", True, False)],
+)
+def test_essay_requires_both_search_and_text_model(name, search_ready, model_ready):
+    items = {item["id"]: item for item in sample(name)["capabilities"]}
+    essay = items["research.essay"]
+    assert essay["search"]["accepts"] == ["search.query"]
+    assert essay["search"]["produces"] == ["link.url"]
+    assert essay["search"]["ready"] is search_ready
+    assert items["text.summarize"]["ready"] is model_ready
+    assert essay["ready"] is False
+
+
+def test_no_models_leaves_only_resolve_and_collect_ready():
     baseline = sample("manifest")
     manifest = sample("no_models")
     validate(manifest)
     for item in baseline["capabilities"]:
         if item["id"] == "text.summarize":
             item["ready"] = False
+        if item["id"] == "research.essay":
+            item["search"]["ready"] = True
     assert manifest == baseline
     assert {item["id"] for item in manifest["capabilities"] if item["ready"]} == {
         "link.resolve", "content.collect",
@@ -89,10 +105,10 @@ def test_read_only_from_same_instance_even_if_job_ids_match():
     ]
     assert "collection.ref" in by_id["content.collect"]["produces"]
     assert by_id["image.read"]["accepts"] == ["collection.ref"]
-    with pytest.raises(ValueError, match="not ready"):
-        read_request(manifest, {"instance_id": "content-b", "source_job_id": "album"})
-    by_id["image.read"]["ready"] = True
     ref = {"instance_id": "content-b", "source_job_id": "album"}
+    with pytest.raises(ValueError, match="not ready"):
+        read_request(manifest, ref)
+    by_id["image.read"]["ready"] = True
     request = ReadImagesJobRequest.model_validate(read_request(manifest, ref))
     assert request.source_job_id == "album"
     with pytest.raises(ValueError, match="same_instance"):
@@ -132,20 +148,35 @@ def test_missing_attachment_despite_consistent_file_listing():
 @pytest.mark.parametrize(
     "capability, inputs, outputs, destinations",
     [
-        ("link.resolve", "link.url", "link.metadata media.direct", "external_site"),
-        ("content.collect", "link.url", "article.md collection.ref", "external_site"),
-        ("image.read", "collection.ref", "ocr.txt image.report", "external_vision_model"),
+        (
+            "link.resolve",
+            {"link.url"},
+            {"link.metadata", "media.direct"},
+            {"external_site"},
+        ),
+        (
+            "content.collect",
+            {"link.url"},
+            {"article.md", "collection.ref"},
+            {"external_site"},
+        ),
+        (
+            "image.read",
+            {"collection.ref"},
+            {"ocr.txt", "image.report"},
+            {"external_vision_model"},
+        ),
         (
             "text.summarize",
-            "transcript.md article.md ocr.txt",
-            "summary.md",
-            "external_text_model",
+            {"transcript.md", "article.md", "ocr.txt"},
+            {"summary.md"},
+            {"external_text_model"},
         ),
         (
             "research.essay",
-            "essay.prompt essay.avoid_titles",
-            "essay.md references.json",
-            "external_search external_site external_text_model",
+            {"essay.prompt", "essay.avoid_titles"},
+            {"essay.md", "references.json"},
+            {"external_search", "external_site", "external_text_model"},
         ),
     ],
 )
@@ -153,6 +184,6 @@ def test_materials_and_data_use(capability, inputs, outputs, destinations):
     items = sample("manifest")["capabilities"]
     item = next(item for item in items if item["id"] == capability)
     assert item["execution"] == ("sync" if capability == "link.resolve" else "job")
-    assert set(item["accepts"]) == set(inputs.split())
-    assert set(item["produces"]) == set(outputs.split())
-    assert set(item["data_use"]) == set(destinations.split())
+    assert set(item["accepts"]) == inputs
+    assert set(item["produces"]) == outputs
+    assert set(item["data_use"]) == destinations

@@ -248,6 +248,8 @@ Brew 只提供 `/v1` HTTP 接口，所有接口都要带 `Authorization: Bearer 
 | `image.read` | `read_images` 需视觉模型，示例未就绪 | `external_vision_model` 收到选中的图片 |
 | `research.essay` | `essay` 内部执行联网搜索，需要文本模型和搜索配置。示例缺少搜索配置，无独立搜索路由 | `external_search` 收到检索词，`external_site` 收到网页请求，`external_text_model` 收到提示、旧标题和摘录 |
 
+拟议的 `search` 字段只描述 `research.essay` 的内部检索阶段。它接收检索词（`search.query`），输出待抓取的候选链接（`link.url`）。`search.ready` 只表示搜索配置就绪，不保证外部服务可用。该阶段没有独立的 `binding`，不能单独派单。两份示例中，摘要和短文共享文本模型。默认示例有文本模型但缺搜索配置，无模型示例有搜索配置但缺文本模型，两种情况下短文都未就绪。
+
 读图依赖同一实例的采集（`same_instance`）。调用方从 `collection.ref` 核对采集实例，再把采集任务号作为 `source_job_id` 提交。即使任务号相同，也拒绝跨实例读图。
 
 清单只描述业务能力。`GET /v1/health` 属于诊断，服务就绪、文本模型可达、视觉模型和搜索已配置是不同信号。文件列表与下载是独立的读取操作。上传 Cookie 属于凭据更新，取消任务会中止工作，删除任务或文件属于破坏性管理操作。不能从业务能力推定这些操作的权限。

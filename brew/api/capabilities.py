@@ -1,6 +1,6 @@
 """Configuration-only capability discovery. Never probe upstreams here."""
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Request, Response
 
 from brew import __version__
 from brew.api.schemas import Capability, CollectionRequirement, NodeManifest, SearchStage
@@ -10,9 +10,27 @@ router = APIRouter()
 PLATFORMS = ["xiaohongshu", "wechat", "x"]
 
 
-@router.get("/capabilities", response_model_exclude_none=True)
-def capabilities(request: Request) -> NodeManifest:
+@router.get(
+    "/capabilities",
+    response_model_exclude_none=True,
+    responses={
+        200: {
+            "headers": {
+                "X-Node-Access-Mode": {
+                    "description": "Active business access mode, independent of credentials sent.",
+                    "required": True,
+                    "schema": {
+                        "type": "string",
+                        "enum": ["token", "local", "trusted_network"],
+                    },
+                },
+            },
+        },
+    },
+)
+def capabilities(request: Request, response: Response) -> NodeManifest:
     settings: Settings = request.app.state.settings
+    response.headers["X-Node-Access-Mode"] = settings.access_mode
     return NodeManifest(
         document="node.manifest",
         protocol=1,

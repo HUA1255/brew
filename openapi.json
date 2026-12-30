@@ -1884,7 +1884,21 @@
                 }
               }
             },
-            "description": "Successful Response"
+            "description": "Successful Response",
+            "headers": {
+              "X-Node-Access-Mode": {
+                "description": "Active business access mode, independent of credentials sent.",
+                "required": true,
+                "schema": {
+                  "enum": [
+                    "token",
+                    "local",
+                    "trusted_network"
+                  ],
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [

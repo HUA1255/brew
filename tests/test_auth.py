@@ -225,3 +225,34 @@ def test_trusted_source_does_not_override_bad_credentials(start, settings):
         assert client.get("/v1/health", headers=bad).status_code == 401
         assert client.get("/v1/health?token=bad").status_code == 401
         assert client.delete(f"/v1/jobs/{UNKNOWN_JOB_ID}", headers=AUTH).status_code == 404
+
+
+@pytest.mark.parametrize("mode, ip, headers", [
+    ("token", "192.0.2.2", BUSINESS),
+    ("local", "127.0.0.1", {}),
+    ("local", "127.0.0.1", BUSINESS),
+    ("trusted_network", "192.0.2.3", {}),
+    ("trusted_network", "192.0.2.3", BUSINESS),
+])
+def test_manifest_reports_active_mode(start, settings, mode, ip, headers):
+    policy = replace(settings, access_mode=mode, trusted_ip="192.0.2.3",
+                     business_token="example-business")
+    with start(app_settings=policy, client_address=(ip, 50000)) as client:
+        response = client.get("/v1/capabilities", headers=headers)
+    assert response.status_code == 200
+    assert response.headers.get_list("X-Node-Access-Mode") == [mode]
+
+
+@pytest.mark.parametrize("mode, headers, status", [
+    ("token", {}, 401),
+    ("local", BUSINESS, 403),
+    ("trusted_network", {}, 401),
+    ("trusted_network", BUSINESS, 403),
+])
+def test_rejected_manifest_omits_mode(start, settings, mode, headers, status):
+    policy = replace(settings, access_mode=mode, trusted_ip="192.0.2.3",
+                     business_token="example-business")
+    with start(app_settings=policy, client_address=("192.0.2.4", 50000)) as client:
+        response = client.get("/v1/capabilities", headers=headers)
+    assert response.status_code == status
+    assert "X-Node-Access-Mode" not in response.headers

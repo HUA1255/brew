@@ -247,3 +247,12 @@ def test_sensitive_operations_document_forbidden():
         assert response["content"]["application/json"]["schema"] == {
             "$ref": "#/components/schemas/ErrorResponse"
         }
+
+
+def test_manifest_documents_required_access_mode_on_success():
+    responses = _schema()["paths"]["/v1/capabilities"]["get"]["responses"]
+    header = responses["200"]["headers"]["X-Node-Access-Mode"]
+    assert header["required"] is True
+    assert header["schema"] == {
+        "type": "string", "enum": ["token", "local", "trusted_network"]
+    }

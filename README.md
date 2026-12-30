@@ -422,6 +422,7 @@ openapi.json    接口契约快照
 | 接口 | 用途 |
 | --- | --- |
 | `GET /v1/health` | 服务状态、部署的 commit、文本模型可达性、读图和搜索配置、队列长度、cookie 来源 |
+| `GET /v1/capabilities` | 能力清单与就绪状态。成功时从 `X-Node-Access-Mode` 响应头核对实际业务访问模式（`token`、`local` 或 `trusted_network`） |
 | `POST /v1/resolve` | 同步解析小红书、公众号或 X 链接 |
 | `POST /v1/jobs` | 提交 `summary` / `collect` / `read_images` / `essay` 任务 |
 | `GET /v1/jobs` · `GET /v1/jobs/{id}` | 任务列表 / 任务状态 |

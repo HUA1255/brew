@@ -807,7 +807,9 @@ function Set-EffectiveSetting {
         $Values[$Key] = $Override.Trim()
         return
     }
-    if (-not $Values.Contains($Key) -or [string]::IsNullOrWhiteSpace([string]($Values[$Key]))) {
+    # Empty model names explicitly disable that capability on upgrades.
+    if (-not $Values.Contains($Key) -or
+        ($Key -eq 'BREW_OPENCODE_BASE' -and [string]::IsNullOrWhiteSpace([string]($Values[$Key])))) {
         $Values[$Key] = $Default
     }
 }
@@ -854,7 +856,7 @@ function Show-SettingsPlan {
         }
     }
     else {
-        Write-Info '  BREW_OPENCODE_API_KEY (MISSING; set BREW_OPENCODE_API_KEY in the environment or edit the settings file before the first start)'
+        Write-Info '  BREW_OPENCODE_API_KEY (optional, collection only)'
     }
     Write-DryRun "Restrict ACL on $SecretsPath to SYSTEM and Administrators."
 }
@@ -1126,14 +1128,8 @@ if (-not $apiKeyWasPresent -and -not [string]::IsNullOrWhiteSpace($env:BREW_OPEN
 
 if ($IsDryRun) {
     Show-SettingsPlan -Values $settings -Path $SettingsPath -TokenPresent $tokenWasPresent -ApiKeyPresent $apiKeyWasPresent -ApiKeyFromEnv $apiKeyFromEnv -SecretsPath $SecretsDirectory
-    if (-not $apiKeyWasPresent) {
-        Write-Warn 'BREW_OPENCODE_API_KEY is missing; a real install needs it before the service can start.'
-    }
 }
 else {
-    if (-not $apiKeyWasPresent) {
-        throw "BREW_OPENCODE_API_KEY is required. Set it in $SettingsPath or in the BREW_OPENCODE_API_KEY environment variable before installing."
-    }
     if (-not $tokenWasPresent) {
         $settings['BREW_API_TOKEN'] = New-BrewToken
     }
@@ -1167,7 +1163,7 @@ Write-Step 'Configuring the WinSW service'
 if ($IsDryRun) {
     $null = Get-WinSwExecutable -ServiceDirectory $ServiceDirectory -LocalSource $WinSwSource -DryRun
     Write-DryRun "Write WinSW XML $ServiceXmlPath (service '$ServiceName', LocalSystem, Automatic start, restart after 5 s, resetfailure 1 hour, logs in $LogDirectory)."
-    Write-DryRun "Inject only BREW_SETTINGS_FILE=$SettingsPath (plus UTF-8 settings) as service environment; the token and model key stay in the settings file."
+    Write-DryRun "Inject only BREW_SETTINGS_FILE=$SettingsPath (plus UTF-8 settings) as service environment; the token and optional model key stay in the settings file."
     Write-DryRun "Register service '$ServiceName' pointing at $PythonPath and start it."
 }
 else {
@@ -1220,7 +1216,7 @@ if ($appCommit) {
 Write-Info "Venv:      $VenvDirectory"
 Write-Info "Data:      $DataDirectory"
 Write-Info "Logs:      $LogDirectory (UTF-8, size-rotated)"
-Write-Info "Settings:  $SettingsPath (contains the Bearer token and model key; SYSTEM/Administrators only)"
+Write-Info "Settings:  $SettingsPath (contains the Bearer token and optional model key; SYSTEM/Administrators only)"
 Write-Info "Service:   $ServiceName"
 Write-Info "Health:    $healthUrl"
 Write-Info "Manage:    `"$WinSwExecutable`" {status|start|stop|restart|uninstall}"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 
 import pytest
 
@@ -324,3 +325,25 @@ def test_invalid_list_pagination_is_422(start):
         for query in ("limit=0", "limit=201", "offset=-1"):
             response = client.get(f"/v1/jobs?{query}", headers=AUTH)
             _assert_invalid_request(response)
+
+
+@pytest.mark.parametrize(
+    "payload, overrides",
+    [
+        (
+            {"kind": "summary", "materials": [material("text", "example")]},
+            {"summary_model": ""},
+        ),
+        ({"kind": "read_images", "source_job_id": "example"}, {"vision_model": ""}),
+        ({"kind": "essay"}, {"opencode_api_key": "", "search_api_key": "example"}),
+    ],
+)
+def test_missing_model_rejected_before_enqueue(
+    start, settings, fake_model, payload, overrides
+):
+    with start(app_settings=replace(settings, **overrides)) as client:
+        result = client.post("/v1/jobs", headers=AUTH, json=payload)
+        assert result.status_code == 503
+        assert result.json()["error_code"] == "MODEL_NOT_CONFIGURED"
+        assert client.get("/v1/jobs", headers=AUTH).json()["total"] == 0
+    assert not fake_model.requests

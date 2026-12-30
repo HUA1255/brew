@@ -5,6 +5,8 @@ from __future__ import annotations
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
+import pytest
+
 from helpers import AUTH, TOKEN, material, submit, wait_for, wait_terminal
 
 VERSION = "1.0.0"
@@ -168,3 +170,22 @@ def test_health_reports_current_job_and_queue_length(start, fake_model):
         fake_model.gate.set()
         wait_terminal(client, first)
         wait_terminal(client, second)
+
+
+@pytest.mark.parametrize(
+    "overrides, text, vision",
+    [
+        ({"opencode_api_key": ""}, False, False),
+        ({"opencode_api_key": "  "}, False, False),
+        ({"summary_model": ""}, False, True),
+        ({"vision_model": ""}, True, False),
+    ],
+)
+def test_independent_model_health(start, settings, fake_model, overrides, text, vision):
+    config = replace(settings, search_api_key="example", **overrides)
+    with start(app_settings=config) as client:
+        body = client.get("/v1/health", headers=AUTH).json()
+    assert body["ready"] and body["search"]["configured"]
+    assert len(fake_model.requests) == int(text)
+    assert body["model"]["text"]["reachable"] is text
+    assert body["model"]["vision"]["configured"] is vision

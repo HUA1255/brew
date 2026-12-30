@@ -148,3 +148,39 @@ def test_error(start, url, body, code, retry):
         done = wait_terminal(client, job["id"])
         assert done["error_code"] == code and done["retryable"] == retry
         assert len(calls) == int(bool(body))
+
+
+def test_collection_without_model_key(start, settings, fake_model):
+    def handle(req):
+        if str(req.url) == SHORT:
+            return httpx.Response(200, text=PAGE)
+        return httpx.Response(
+            200, content=b"original", headers={"content-type": "image/jpeg"}
+        )
+
+    config = replace(settings, opencode_api_key="", wechat_min_interval=0)
+    with start(
+        app_settings=config, link_transport=httpx.MockTransport(handle)
+    ) as client:
+        assert client.get("/v1/health", headers=AUTH).json()["ready"]
+        article = client.post("/v1/resolve", headers=AUTH, json={"url": SHORT}).json()
+        job = client.post(
+            "/v1/jobs",
+            headers=AUTH,
+            json={"kind": "collect", "url": article["canonical_url"]},
+        ).json()
+        assert wait_terminal(client, job["id"])["status"] == "succeeded"
+        data = client.get(f"/v1/jobs/{job['id']}/result", headers=AUTH).json()["result"]
+        assert data["text"] == article["text"]
+        assert len(data["files"]) == 2
+        for item in data["files"]:
+            assert client.get(item["download_url"], headers=AUTH).content == b"original"
+        read = client.post(
+            "/v1/jobs",
+            headers=AUTH,
+            json={"kind": "read_images", "source_job_id": job["id"]},
+        )
+        assert read.status_code == 503
+        assert read.json()["error_code"] == "MODEL_NOT_CONFIGURED"
+        assert client.get("/v1/jobs", headers=AUTH).json()["total"] == 1
+    assert not fake_model.requests

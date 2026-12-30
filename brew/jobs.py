@@ -36,6 +36,7 @@ NON_RETRYABLE_ERROR_CODES = frozenset(
         "X_SUSPENDED",
         "WECHAT_DELETED",
         "WECHAT_BLOCKED",
+        "MODEL_NOT_CONFIGURED",
         "SEARCH_NOT_CONFIGURED",
         "INVALID_URL",
         "UNSUPPORTED_URL",

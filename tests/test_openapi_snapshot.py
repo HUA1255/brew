@@ -221,3 +221,13 @@ def test_read_images_result_schema():
             {"type": "string"},
             {"type": "null"},
         ]
+
+
+def test_job_submission_and_retry_document_missing_dependencies():
+    schema = _schema()
+    for path in ("/v1/jobs", "/v1/jobs/{job_id}/retry"):
+        error = schema["paths"][path]["post"]["responses"]["503"]
+        body = error["content"]["application/json"]["schema"]
+        assert set(_component(schema, body["$ref"])["required"]) == {
+            "detail", "error_code", "stage"
+        }

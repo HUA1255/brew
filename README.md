@@ -71,13 +71,14 @@ Brew 是 DSH 系统里的内容节点。DSH 是一套自用的内容工作流：
 
 ## 快速上手
 
-**运行要求**：Windows 10/11 或 Windows Server、[uv](https://docs.astral.sh/uv/)、Git for Windows，以及一个 [opencode go](https://opencode.ai) 模型网关的 API key。Python 3.12 由 uv 按锁文件准备，不需要 GPU。只有联网写作还需要 Tavily 的 `BREW_SEARCH_API_KEY`，见[启用联网写作](deploy/README.md#启用联网写作)。
+**运行要求**：Windows 10/11 或 Windows Server、[uv](https://docs.astral.sh/uv/)、Git for Windows。`main` 上纯采集无需模型密钥。读图、摘要和联网写作需要 [opencode go](https://opencode.ai) 的 API key。Python 3.12 由 uv 按锁文件准备，不需要 GPU。只有联网写作还需要 Tavily 的 `BREW_SEARCH_API_KEY`，见[启用联网写作](deploy/README.md#启用联网写作)。
 
-**选版本**：下面的安装命令固定在 `v1.0.0`。公众号、X、HEIC 转换和联网写作都是这个版本之后加的。要用这些功能，在 `main` 分支运行安装脚本，去掉命令末尾的 `-Tag v1.0.0`。
+**选版本**：下面的安装命令固定在 `v1.0.0`。免模型密钥采集、公众号、X、HEIC 转换和联网写作都是这个版本之后加的。要用这些功能，在 `main` 分支运行安装脚本，去掉命令末尾的 `-Tag v1.0.0`。
 
 **生产安装**（注册为 Windows 服务，开机自启、崩溃自动重启），在仓库根目录用管理员 PowerShell 执行：
 
 ```powershell
+# 在 main 上纯采集时省略下一行
 $env:BREW_OPENCODE_API_KEY = "<opencode go 的 key>"
 powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -Tag v1.0.0
 ```
@@ -115,6 +116,7 @@ Invoke-RestMethod -Headers $h -Uri "$jobUrl/result" -ErrorAction Stop
 uv sync
 $env:BREW_API_TOKEN = "换成一个随机串"
 $env:BREW_DATA_DIR = "C:\Brew\data"
+# 纯采集省略下一行
 $env:BREW_OPENCODE_API_KEY = "<opencode go 的 key>"
 uv run python -m brew.server --host 127.0.0.1 --port 17498
 ```
@@ -159,7 +161,7 @@ Get-NetTCPConnection -LocalPort 17498 -State Listen -ErrorAction SilentlyContinu
 
 **2. 获取代码并切到最新发布版本**
 
-需要公众号、X、HEIC 转换或联网写作时，保留 `main` 分支，跳过下面最后两行。
+需要免模型密钥采集、公众号、X、HEIC 转换或联网写作时，保留 `main` 分支，跳过下面最后两行。
 
 ```powershell
 git clone https://github.com/HUA1255/brew.git
@@ -180,7 +182,7 @@ powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -DryRun
 
 **4. 正式安装（需要管理员，先征得用户确认）**
 
-请用户先在当前会话设置 `BREW_OPENCODE_API_KEY`，或提前写进 `C:\Brew\secrets\settings.env`。要用联网写作，再设置 `BREW_SEARCH_API_KEY`。如果第 2 步保留了 `main`，执行时去掉 `-Tag $tag`。
+`main` 上纯采集可跳过设置密钥。旧版本或需要模型时，请用户先在当前会话设置 `BREW_OPENCODE_API_KEY`，或提前写进 `C:\Brew\secrets\settings.env`。要用联网写作，再设置 `BREW_SEARCH_API_KEY`。如果第 2 步保留了 `main`，执行时去掉 `-Tag $tag`。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\deploy\install.ps1 -GitRemote https://github.com/HUA1255/brew.git -Tag $tag
@@ -195,11 +197,11 @@ $h = @{ Authorization = "Bearer $env:BREW_API_TOKEN" }
 Invoke-RestMethod -Headers $h http://127.0.0.1:17498/v1/health
 ```
 
-`/v1/health` 返回 200，核对 `commit`，确认文本模型可达、vision 模型已配置。需要联网写作时，再看 `search.configured` 是否为 `true`。这里仅检查搜索配置，不验证密钥。token 只放进当前会话的环境变量，不要输出到屏幕。
+`/v1/health` 返回 200，核对 `commit`，确认 `ready=true`。按需核对文本模型和视觉模型状态。需要联网写作时，再看 `search.configured` 是否为 `true`。这里仅检查搜索配置，不验证密钥。token 只放进当前会话的环境变量，不要输出到屏幕。
 
 **5. 端到端验收**
 
-提交一个摘要任务，不依赖小红书：
+纯采集按[快速上手](#快速上手)解析并采集，经结果中每个 `download_url` 带上 Bearer token 下载原图并核对内容。仅在配置文本模型并允许调用时才测试摘要。
 
 ```powershell
 $body = @{ kind = 'summary'; type = '会议'; materials = @(@{ kind = 'transcript'; content = '说话人 1：下周三之前把方案定下来。' }) } | ConvertTo-Json -Depth 4
@@ -400,7 +402,7 @@ openapi.json    接口契约快照
 | --- | --- |
 | `BREW_API_TOKEN` | 所有接口的 Bearer token；安装时自动生成 |
 | `BREW_DATA_DIR` | 数据目录：数据库和采集的文件 |
-| `BREW_OPENCODE_API_KEY` | opencode go 的 API key |
+| `BREW_OPENCODE_API_KEY` | opencode go 的 API key，纯采集留空 |
 | `BREW_SEARCH_PROVIDER` | 默认且目前只支持 `tavily`，见[搜索选型](docs/adr/0001-essay-search.md) |
 | `BREW_SEARCH_API_KEY` | Tavily 搜索密钥，仅 `essay` 需要。未配置时其他任务照常使用 |
 | `BREW_SUMMARY_MODEL` / `BREW_VISION_MODEL` | 摘要和写作模型 / 读图模型，默认 `deepseek-v4.1-flash` / `qwen-vl-max` |

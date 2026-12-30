@@ -11,12 +11,19 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel, field_validator
 
 from brew.api.files import FileMetadata
 from brew.api.schemas import NoteMetadata, WechatArticle, XPost
-from brew.errors import ApiError
+from brew.errors import ApiError, ErrorResponse
 from brew.jobs import SUPPORTED_KINDS, TERMINAL_STATUSES
 from brew.store import JobStore
 from brew.vision import is_image
 
 router = APIRouter()
+
+CONFIGURATION_ERRORS = {
+    503: {
+        "model": ErrorResponse,
+        "description": "模型或搜索未配置（MODEL_NOT_CONFIGURED / SEARCH_NOT_CONFIGURED）。",
+    }
+}
 
 SummaryType = Literal["会议", "口述灵感", "课程讲座", "视频", "图文"]
 MaterialKind = Literal["transcript", "text", "ocr"]
@@ -115,7 +122,7 @@ class JobResponse(BaseModel):
     error: str | None
     error_code: str | None = Field(
         description=(
-            "essay 不可重试：SEARCH_NOT_CONFIGURED。可重试：SEARCH_UNREACHABLE、"
+            "配置缺失不可重试：MODEL_NOT_CONFIGURED、SEARCH_NOT_CONFIGURED。可重试：SEARCH_UNREACHABLE、"
             "SEARCH_UNAUTHORIZED、SEARCH_RATE_LIMITED、ESSAY_NOT_ENOUGH_SOURCES"
             "（可用页面少于三篇）、ESSAY_NO_CITATIONS（没有有效引用）。模型错误沿用 MODEL_*。"
         )
@@ -289,9 +296,12 @@ def _resolve_read_images(
     }
 
 
-@router.post("/jobs", status_code=201, response_model=JobResponse)
+@router.post(
+    "/jobs", status_code=201, response_model=JobResponse, responses=CONFIGURATION_ERRORS
+)
 def create_job(payload: JobRequest, request: Request) -> dict[str, Any]:
     store = _store(request)
+    request.app.state.worker.require_configured(payload.kind)
     request_data = payload.model_dump(mode="json")
     if isinstance(payload, ReadImagesJobRequest):
         request_data = _resolve_read_images(payload, request)
@@ -353,12 +363,15 @@ def cancel_job(job_id: str, request: Request) -> dict[str, Any]:
     return cancelled.public()
 
 
-@router.post("/jobs/{job_id}/retry", response_model=JobResponse)
+@router.post(
+    "/jobs/{job_id}/retry", response_model=JobResponse, responses=CONFIGURATION_ERRORS
+)
 def retry_job(job_id: str, request: Request) -> dict[str, Any]:
     store = _store(request)
     job = _get_or_404(store, job_id, "retry")
     if job.status != "failed" or not job.retryable:
         raise ApiError(409, RETRY_NOT_ALLOWED, "JOB_NOT_RETRYABLE", "retry")
+    request.app.state.worker.require_configured(job.kind)
     retried = store.retry(job_id)
     if retried is None:
         raise ApiError(409, RETRY_NOT_ALLOWED, "JOB_NOT_RETRYABLE", "retry")

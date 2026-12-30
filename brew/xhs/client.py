@@ -182,21 +182,25 @@ async def _fetch_once(
         )
 
     canonical_url = response.url
-    if is_login_url(canonical_url):
-        raise _Blocked(BLOCKED_DETAIL, canonical_url)
-
     try:
         resolved = parse_link(canonical_url)
-    except InvalidLink as error:
-        raise _invalid(str(error)) from error
-    except UnsupportedLink as error:
+    except (InvalidLink, UnsupportedLink) as error:
+        if is_login_url(canonical_url):
+            raise _Blocked(BLOCKED_DETAIL, canonical_url) from error
+        if isinstance(error, InvalidLink):
+            raise _invalid(str(error)) from error
         raise _unsupported(str(error)) from error
-    if resolved.kind == "short":
-        raise _invalid("小红书短链未能跳转到笔记页面")
 
-    note_id = note_id_from_url(resolved.url)
-    if expected_id is not None and expected_id != note_id:
+    # Login markers can appear in the query of a single-note URL.
+    note_id = note_id_from_url(resolved.url) if resolved.kind == "note" else None
+    if note_id is not None and expected_id not in (None, note_id):
         raise _unsupported("跳转前后的小红书笔记编号不一致")
+
+    if is_login_url(canonical_url):
+        raise _Blocked(BLOCKED_DETAIL, canonical_url, note_id)
+
+    if note_id is None:
+        raise _invalid("小红书短链未能跳转到笔记页面")
 
     try:
         note = parse_note(response.text, note_id)

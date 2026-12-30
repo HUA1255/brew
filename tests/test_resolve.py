@@ -502,9 +502,68 @@ def test_resolve_requires_one_matching_object(start, fake_fetcher, details, mobi
     assert "TOKEN_IMAGE" not in response.text
 
 
-def test_guest_retry_keeps_short_link_destination(start, fake_fetcher):
+@pytest.mark.parametrize(
+    "details",
+    [
+        '{"A":{"noteId":"B"},"A":{"noteId":"A","type":"normal","imageList":[{}]}}',
+        '{"A":{"noteId":"B","noteId":"A","type":"normal","imageList":[{}]}}',
+    ],
+)
+def test_resolve_rejects_duplicate_keys(start, fake_fetcher, details):
+    url = "https://www.xiaohongshu.com/explore/A"
+    page = (
+        '<script>window.__INITIAL_STATE__={"note":{"noteDetailMap":'
+        + details
+        + '}}</script>'
+    )
+    fake_fetcher.add_page(url, page, final_url=url)
+    with start() as client:
+        response = resolve(client, url)
+    assert_error(response, 400, "UNSUPPORTED_URL")
+
+
+def test_resolve_rejects_multiple_target_states(start, fake_fetcher):
+    first = state_page([video(IMAGE_ID, "one")])
+    second = state_page([], mobile=video(IMAGE_ID, "two"))
+    fake_fetcher.add_page(IMAGE_URL, first + second, final_url=IMAGE_URL)
+    with start() as client:
+        response = resolve(client, IMAGE_URL)
+    assert_error(response, 400, "UNSUPPORTED_URL")
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_resolve_selects_unique_target_across_scripts(start, fake_fetcher, reverse):
+    target = state_page([video(IMAGE_ID, "target")])
+    other = state_page([], mobile=video(MIXED_ID, "other"))
+    page = other + target if reverse else target + other
+    fake_fetcher.add_page(IMAGE_URL, page, final_url=IMAGE_URL)
+    with start() as client:
+        body = resolve(client, IMAGE_URL).json()
+    assert body["note_id"] == IMAGE_ID
+    assert body["video_url"].endswith("/target")
+
+
+@pytest.mark.parametrize(
+    "login_url",
+    ["https://xhslink.cn/login", "https://www.xiaohongshu.com/website-login"],
+)
+def test_guest_retry_can_expand_after_login_page(start, fake_fetcher, login_url):
     short = "https://xhslink.cn/example"
-    fake_fetcher.add_page(short, sample("verify.html"), final_url=IMAGE_URL)
+    fake_fetcher.add_page(short, sample("login.html"), final_url=login_url)
+    fake_fetcher.add_page(
+        "https://www.xiaohongshu.com/", "<html></html>", set_cookie={"a1": "guest"}
+    )
+    fake_fetcher.add_next_page(short, sample("image_note.html"), final_url=IMAGE_URL)
+    with start() as client:
+        response = resolve(client, short)
+    assert response.status_code == 200, response.text
+    assert response.json()["note_id"] == IMAGE_ID
+
+
+@pytest.mark.parametrize("blocked_url", [IMAGE_URL, IMAGE_URL + "&redirectPath=%2F"])
+def test_guest_retry_keeps_short_link_destination(start, fake_fetcher, blocked_url):
+    short = "https://xhslink.cn/example"
+    fake_fetcher.add_page(short, sample("verify.html"), final_url=blocked_url)
     fake_fetcher.add_page(
         "https://www.xiaohongshu.com/", "<html></html>", set_cookie={"a1": "guest"}
     )

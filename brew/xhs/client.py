@@ -37,6 +37,7 @@ from brew.xhs.urls import (
     ParsedLink,
     UnsupportedLink,
     is_login_url,
+    note_id_from_url,
     parse_link,
 )
 
@@ -92,10 +93,11 @@ def _login_required(detail: str = LOGIN_REQUIRED_DETAIL) -> ApiError:
 class _Blocked(Exception):
     """The page was a login/verification wall instead of a note."""
 
-    def __init__(self, detail: str, page_url: str) -> None:
+    def __init__(self, detail: str, page_url: str, note_id: str | None = None) -> None:
         super().__init__(detail)
         self.detail = detail
         self.page_url = page_url
+        self.note_id = note_id
 
 
 def _homepage_for(page_url: str) -> str:
@@ -139,6 +141,7 @@ async def _fetch_once(
     fetcher: Fetcher,
     limiter: PageRateLimiter,
     target: ParsedLink,
+    expected_id: str | None,
     cookie: str | None,
 ) -> tuple[str, ParsedNote]:
     attempts = 0
@@ -191,8 +194,12 @@ async def _fetch_once(
     if resolved.kind == "short":
         raise _invalid("小红书短链未能跳转到笔记页面")
 
+    note_id = note_id_from_url(resolved.url)
+    if expected_id is not None and expected_id != note_id:
+        raise _unsupported("跳转前后的小红书笔记编号不一致")
+
     try:
-        note = parse_note(response.text)
+        note = parse_note(response.text, note_id)
     except UnsupportedNote as error:
         raise _unsupported(str(error)) from error
     if note is None:
@@ -201,7 +208,7 @@ async def _fetch_once(
             if html_looks_like_login(response.text)
             else LOGIN_REQUIRED_DETAIL
         )
-        raise _Blocked(detail, canonical_url)
+        raise _Blocked(detail, canonical_url, note_id)
     return canonical_url, note
 
 
@@ -254,8 +261,9 @@ async def resolve_note(
     stored = cookie_store.read() if cookie_store is not None else None
     current_cookie = stored.cookie if stored is not None else cookie
 
+    expected_id = note_id_from_url(target.url) if target.kind == "note" else None
     try:
-        return await _fetch_once(fetcher, limiter, target, current_cookie)
+        return await _fetch_once(fetcher, limiter, target, expected_id, current_cookie)
     except _Blocked as blocked:
         if cookie_store is None or (
             stored is not None and stored.source == "uploaded"
@@ -268,7 +276,7 @@ async def resolve_note(
         effective = cookie_store.save_guest(guest)
         try:
             return await _fetch_once(
-                fetcher, limiter, target, effective.cookie
+                fetcher, limiter, target, expected_id or blocked.note_id, effective.cookie
             )
         except _Blocked as again:
             raise _login_required(again.detail) from again

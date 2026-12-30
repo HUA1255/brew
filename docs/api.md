@@ -247,6 +247,7 @@ Brew 只提供 `/v1` HTTP 接口，默认所有接口都要带 `Authorization: B
 ```json
 {
   "platform": "xiaohongshu",
+  "note_id": "68a1b2c3d4e5f60718293a4b",
   "kind": "image",
   "canonical_url": "https://www.xiaohongshu.com/explore/68a1b2c3d4e5f60718293a4b?xsec_token=...",
   "title": "周末散步",
@@ -258,6 +259,10 @@ Brew 只提供 `/v1` HTTP 接口，默认所有接口都要带 `Authorization: B
 }
 ```
 
+响应顶层的 `note_id` 是所选笔记对象的字符串编号。解析和采集都按最终单篇链接的编号查找唯一匹配的笔记，直链原有编号也必须一致。短链以展开后的单篇链接为准。游客重试会保留已知的目标编号。页面中有多篇笔记时，排列顺序和默认选中项不影响选择。
+
+首次解析后保存 `note_id` 和 `canonical_url`。采集或刷新过期的 `video_url` 时，使用该 `canonical_url` 提交 `collect` 或再次请求 `POST /v1/resolve`，核对采集结果或新解析响应中的 `note_id` 与首次一致后再使用媒体。每次独立提交短链都会重新展开，不能据此假定仍是同一篇。
+
 `kind` 为 `image`（图文/实况图）、`video`（纯视频）或 `mixed`（视频图集）。`video_url` 有原片 `originVideoKey` 时优先返回原片地址，否则返回 stream 中分辨率最高的一路；没有视频时为 `null`。
 
 错误码（`stage` 均为 `resolve`）：
@@ -265,7 +270,7 @@ Brew 只提供 `/v1` HTTP 接口，默认所有接口都要带 `Authorization: B
 | HTTP | `error_code` | 说明 | 可重试 |
 |---|---|---|---|
 | 400 | `INVALID_URL` | 不是合法的小红书链接 | 否 |
-| 400 | `UNSUPPORTED_URL` | 主页、合集、搜索等非单条笔记链接 | 否 |
+| 400 | `UNSUPPORTED_URL` | 非单篇链接、跳转后编号改变，或笔记对象与目标不符、编号冲突、匹配不唯一 | 否 |
 | 502 | `DOWNLOAD_NETWORK_ERROR` | 页面网络请求失败 | 是 |
 | 504 | `DOWNLOAD_TIMEOUT` | 页面请求超时 | 是 |
 | 502 | `VIDEO_LOGIN_REQUIRED` | 落到登录页或安全验证页；最多一轮游客 cookie 升级后仍被拦 | 是 |

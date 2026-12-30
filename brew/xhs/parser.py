@@ -225,32 +225,38 @@ def html_looks_like_login(html: str) -> bool:
 # ---------------------------------------------------------------------------
 
 
-def _note_from_state(state: dict) -> dict | None:
-    phone_note = deep_get(state, ("noteData", "data", "noteData"))
-    if isinstance(phone_note, dict) and phone_note.get("noteId"):
-        return phone_note
+def _note_entries(mobile, details):
+    if isinstance(mobile, dict):
+        yield None, mobile
 
-    detail_map = deep_get(state, ("note", "noteDetailMap"))
-    note = None
-    if isinstance(detail_map, dict):
-        for value in reversed(list(detail_map.values())):
-            candidate = value.get("note") if isinstance(value, dict) else None
-            if isinstance(candidate, dict) and candidate.get("noteId"):
-                note = candidate
-                break
-    elif isinstance(detail_map, list):
-        for value in reversed(detail_map):
-            candidate = None
-            if isinstance(value, list) and len(value) == 2:
-                candidate = value[1]
-            elif isinstance(value, dict):
-                candidate = value
-            if isinstance(candidate, dict):
-                candidate = candidate.get("note", candidate)
-            if isinstance(candidate, dict) and candidate.get("noteId"):
-                note = candidate
-                break
-    return note
+    if isinstance(details, dict):
+        yield from details.items()
+    elif isinstance(details, list):
+        for entry in details:
+            if isinstance(entry, list) and len(entry) == 2:
+                yield entry[0], entry[1]
+            elif isinstance(entry, dict):
+                yield None, entry
+
+
+def _note_from_state(state: dict, note_id: str | None) -> dict | None:
+    mobile = deep_get(state, ("noteData", "data", "noteData"))
+    details = deep_get(state, ("note", "noteDetailMap"))
+    if mobile is None and details is None:
+        return None
+
+    matches = []
+    for key, entry in _note_entries(mobile, details):
+        note = entry.get("note", entry) if isinstance(entry, dict) else None
+        actual = _text(note.get("noteId")) if isinstance(note, dict) else ""
+        if note_id is not None and note_id not in (key, actual):
+            continue
+        if not actual.strip() or (key is not None and key != actual):
+            raise UnsupportedNote("小红书笔记编号缺失或冲突")
+        matches.append(note)
+    if len(matches) != 1:
+        raise UnsupportedNote("无法唯一确认目标小红书笔记")
+    return matches[0]
 
 
 def _text(value: Any) -> str:
@@ -326,10 +332,10 @@ def _extract_counts(note: dict) -> dict[str, int]:
     }
 
 
-def parse_note(html: str) -> ParsedNote | None:
+def parse_note(html: str, note_id: str | None = None) -> ParsedNote | None:
     """Return the note from ``html``; ``None`` means login/verification page."""
     state = extract_initial_state(html)
-    note = _note_from_state(state)
+    note = _note_from_state(state, note_id)
     if note is None:
         return None
 

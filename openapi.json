@@ -1104,6 +1104,10 @@
             "title": "Kind",
             "type": "string"
           },
+          "note_id": {
+            "title": "Note Id",
+            "type": "string"
+          },
           "platform": {
             "const": "xiaohongshu",
             "title": "Platform",
@@ -1151,7 +1155,8 @@
           "published_at",
           "tags",
           "counts",
-          "platform"
+          "platform",
+          "note_id"
         ],
         "title": "ResolveResponse",
         "type": "object"

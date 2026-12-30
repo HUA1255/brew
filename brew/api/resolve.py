@@ -21,6 +21,7 @@ class ResolveRequest(BaseModel):
 
 class ResolveResponse(NoteMetadata):
     platform: Literal["xiaohongshu"]
+    note_id: str
 
 
 @router.post("/resolve", response_model=ResolveResponse | WechatArticle | XPost)
@@ -39,6 +40,7 @@ async def resolve(
     )
     return ResolveResponse(
         platform="xiaohongshu",
+        note_id=note.note_id,
         kind=note.kind,
         canonical_url=canonical_url,
         title=note.title,

@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+import brew
 from brew.api.files import FileListResponse
 from brew.api.jobs import ReadImagesJobRequest, ReadImagesJobResult
 from helpers import AUTH
@@ -197,6 +198,7 @@ def test_manifest_matches_sample_with_only_text_model(start, settings):
         assert response.status_code == 200
         manifest = response.json()
     expected = sample("manifest")
+    expected["product_version"] = brew.__version__
     expected["instance_id"] = manifest["instance_id"]
     expected["revision"] = 1
     assert manifest == expected

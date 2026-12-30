@@ -415,7 +415,7 @@ openapi.json    API contract snapshot
 | `BREW_WECHAT_MIN_INTERVAL` | Minimum seconds between WeChat page requests, default 6 |
 | `BREW_XHS_MIN_INTERVAL` | Minimum seconds between Xiaohongshu page requests, default 6 |
 
-Environment variables take precedence. The service reads the remaining settings from `secrets\settings.env`. In the foreground, use `BREW_SETTINGS_FILE` to specify a file. See [deploy/README.md](deploy/README.md#环境变量) (Chinese) for more options.
+Environment variables take precedence over settings in `secrets\settings.env` with two exceptions. The Windows service created by the installer reads `BREW_ACCESS_MODE` and `BREW_TRUSTED_IP` only from the settings file. In the foreground, use `BREW_SETTINGS_FILE` to specify a file. See [deploy/README.md](deploy/README.md#环境变量) (Chinese) for more options.
 
 ### Main endpoints
 

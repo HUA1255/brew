@@ -691,3 +691,37 @@ def test_health_only_authorizes_service_connection(case):
         assert result.returncode == 0 and b"ok" in result.stdout, result.stderr
     else:
         assert result.returncode != 0
+
+
+@requires_windows
+@pytest.mark.parametrize("policy,reason", [
+    ("\ufeffBREW_ACCESS_MODE=local", "BOM"),
+    *[(f"BREW_ACCESS_MODE=local\n# prior mode{sep}BREW_ACCESS_MODE=token", "separator")
+      for sep in "\v\f\x1c\x1d\x1e\x85\u2028\u2029"],
+    ("BREW_ACCESS_MODE=local\n\x1fBREW_ACCESS_MODE=token", "separator"),
+])
+def test_upgrade_rejects_ambiguous_settings(tmp_path, monkeypatch, policy, reason):
+    from brew.config import Settings
+
+    root = tmp_path / "root"
+    cfg = tmp_path / "settings.example"
+    original = (
+        f"{policy}\n"
+        "BREW_HOST=127.0.0.1\nBREW_API_TOKEN=sample-private\n"
+    ).encode("utf-8")
+    cfg.write_bytes(original)
+    for key in list(os.environ):
+        if key.startswith("BREW_"):
+            monkeypatch.delenv(key)
+    monkeypatch.setenv("BREW_SETTINGS_FILE", str(cfg))
+    monkeypatch.setenv("BREW_DATA_DIR", str(root / "data"))
+    assert Settings.from_env().access_mode == "token"
+
+    result = _run_dry_run("-Root", str(root), "-SettingsPath", str(cfg))
+    output = _combined_output(result)
+    assert result.returncode != 0
+    assert reason in output
+    assert "Stop and remove the existing" not in output
+    assert "sample-private" not in output
+    assert cfg.read_bytes() == original
+    assert not root.exists()

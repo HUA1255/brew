@@ -10,12 +10,21 @@ function Read-EnvFile {
     try {
         $snapshot.Original = [IO.File]::ReadAllBytes($Path)
         $utf8 = [Text.UTF8Encoding]::new($false, $true)
-        $lines = $utf8.GetString($snapshot.Original).TrimStart([char]0xfeff) -split '\r\n?|\n'
+        $text = $utf8.GetString($snapshot.Original)
     }
     catch {
         throw "Cannot read existing settings"
     }
-    foreach ($line in $lines) {
+    # The server reads plain UTF-8. Dropping a BOM can activate a previously ignored key.
+    if ($text -match '^\uFEFF') {
+        throw 'UTF-8 BOM found. Review the first key and access mode before saving without a BOM.'
+    }
+    # Python splitlines() also breaks on these separators, except U+001F,
+    # which Python strip() removes but .NET Trim() retains.
+    if ($text -match '[\x0B\x0C\x1C-\x1F\x85\u2028\u2029]') {
+        throw 'Unsupported separator. Review the settings and access mode, then use CRLF or LF.'
+    }
+    foreach ($line in ($text -split '\r\n?|\n')) {
         $trimmed = $line.Trim()
         if (-not $trimmed -or $trimmed.StartsWith('#')) {
             continue

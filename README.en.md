@@ -32,7 +32,7 @@ Job results come back as structured JSON. All scraping and model calls start fro
 | 🧺 **Several materials, one summary** | Transcripts, body text and image text can be submitted together, so a mixed image-and-video note gets a single summary |
 | 🔌 **One job API** | A single `/v1/jobs` resource with a `kind` per capability. Submitting, polling, fetching results, cancelling and retrying work the same way as in [BeeBox](https://github.com/HUA1255/beebox) |
 | 💪 **Survives restarts** | Jobs live in SQLite. After a restart, queued and running jobs run again automatically |
-| 🔒 **Write-only secrets** | Every endpoint needs a Bearer token. Model keys and Xiaohongshu cookies never appear in responses, logs or errors |
+| 🔒 **Write-only secrets** | Every endpoint needs a Bearer token by default. Model keys and Xiaohongshu cookies never appear in responses, logs or errors |
 | 🛠️ **Low-maintenance operations** | Runs as a Windows service that starts at boot and restarts 5 seconds after a crash. One script handles both first install and upgrades, with `-DryRun` to preview the plan |
 
 ## Real-world results
@@ -282,7 +282,7 @@ Summaries, essays and image reading use the OpenAI-compatible API of [opencode g
 
 ### Security and data
 
-- **Every endpoint needs a Bearer token**, including `/v1/health`. Tokens in URL parameters are rejected so they never end up in logs.
+- **Every endpoint needs a Bearer token by default**, including `/v1/health`. Tokens in URL parameters are rejected so they never end up in logs.
 - `/docs`, `/redoc` and `/openapi.json` are off by default; the committed `openapi.json` snapshot is the contract.
 - The service stores the model key, search key and token in `secrets\settings.env`, and the Xiaohongshu cookie in `secrets\xiaohongshu-cookies.txt`. Only SYSTEM and Administrators can read the `secrets` folder.
 - For essays, Tavily receives the search terms. The text model receives the prompt, past titles and excerpts from fetched pages. Keep sensitive information out of these inputs.

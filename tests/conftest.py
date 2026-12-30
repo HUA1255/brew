@@ -63,6 +63,7 @@ def start(settings: Settings, fake_model: FakeModel, fake_fetcher: FakeFetcher):
         page_transport=None,
         raise_server_exceptions: bool = True,
         app_settings: Settings | None = None,
+        client_address=("testclient", 50000),
         clock=None,
     ):
         resolved_settings = app_settings or settings
@@ -80,7 +81,7 @@ def start(settings: Settings, fake_model: FakeModel, fake_fetcher: FakeFetcher):
             clock=clock,
         )
         with TestClient(
-            app, raise_server_exceptions=raise_server_exceptions
+            app, client=client_address, raise_server_exceptions=raise_server_exceptions
         ) as client:
             yield client
 

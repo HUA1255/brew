@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl
 
 from starlette.routing import compile_path
 
+from brew.config import Settings
 from brew.errors import ErrorResponse, error_response
 from brew.http import Utf8JSONResponse
 
@@ -41,10 +42,11 @@ def _unauthorized(detail: str, error_code: str) -> Utf8JSONResponse:
 
 
 class BearerAuthMiddleware:
-    def __init__(self, app, token: str, business_token: str | None = None):
+    def __init__(self, app, settings: Settings):
         self.app = app
-        self.token = token
-        self.business_token = business_token
+        self.settings = settings
+        self.token = settings.api_token
+        self.business_token = settings.business_token
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -63,6 +65,9 @@ class BearerAuthMiddleware:
             value for key, value in scope.get("headers", [])
             if key.lower() == b"authorization"
         ]
+        if not values and self.settings.allows_source(scope.get("client")):
+            await self._business(scope, receive, send)
+            return
         if not values:
             response = _unauthorized(AUTH_REQUIRED_DETAIL, "AUTH_REQUIRED")
             await response(scope, receive, send)
@@ -89,6 +94,15 @@ class BearerAuthMiddleware:
             await response(scope, receive, send)
             return
 
+        await self._business(scope, receive, send)
+
+    async def _business(self, scope, receive, send):
+        if self.settings.access_mode != "token" and not self.settings.allows_source(scope.get("client")):
+            response = error_response(
+                403, "Business access requires an approved source", "AUTH_FORBIDDEN", "auth"
+            )
+            await response(scope, receive, send)
+            return
         if not _business_allowed(scope):
             response = error_response(
                 403, "Administrative access required", "AUTH_FORBIDDEN", "auth"

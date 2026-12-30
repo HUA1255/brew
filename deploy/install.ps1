@@ -83,6 +83,13 @@
 .PARAMETER Force
     Replace an existing <Root>\app directory that is not a git checkout.
 
+.PARAMETER AccessMode
+    Business access policy (token, local, trusted_network). New installs default
+    to token. Omit to preserve the previous mode, binding and port on upgrade.
+
+.PARAMETER TrustedIp
+    One directly connected peer for trusted_network. No firewall changes.
+
 .PARAMETER DryRun
     Print the plan without creating directories, writing files, downloading
     WinSW, touching the service or requiring administrator rights. Exits 0.
@@ -117,6 +124,8 @@ param(
     [string]$WinSwSource,
     [int]$HealthTimeoutSeconds = 180,
     [switch]$Force,
+    [string]$AccessMode,
+    [string]$TrustedIp,
     [switch]$DryRun
 )
 
@@ -339,14 +348,14 @@ function Read-EnvFile {
     param([Parameter(Mandatory = $true)][string]$Path)
 
     $values = [ordered]@{}
-    if (-not (Test-PathQuiet -Path $Path -PathType Leaf)) {
+    if (-not (Test-Path -LiteralPath $Path -ErrorAction Stop)) {
         return $values
     }
     try {
         $lines = Get-Content -LiteralPath $Path -Encoding UTF8 -ErrorAction Stop
     }
     catch {
-        return $values
+        throw "Cannot read existing settings"
     }
     foreach ($line in $lines) {
         $trimmed = $line.Trim()
@@ -785,6 +794,19 @@ function Show-FailureContext {
     }
 }
 
+function ConvertTo-DirectIp {
+    param([string]$Value, [string]$Key)
+    # TryParse alone accepts legacy IPv4 forms including decimal integers.
+    $parsed = $null
+    if ($Value -cnotmatch '^[0-9a-fA-F:.]+\z' -or
+        -not [Net.IPAddress]::TryParse($Value, [ref]$parsed) -or
+        ((-not $Value.Contains(':') -or $Value.Contains('.')) -and $Value -cne $parsed.ToString()) -or
+        $parsed.IsIPv4MappedToIPv6) {
+        throw "$Key must be one literal IPv4 or IPv6 address."
+    }
+    return $parsed
+}
+
 function Set-EffectiveSetting {
     <#
     Apply the installer precedence for one settings key:
@@ -830,7 +852,7 @@ function Show-SettingsPlan {
         'BREW_ROOT', 'BREW_DATA_DIR', 'BREW_SECRETS_DIR', 'BREW_LOG_DIR',
         'BREW_HOST', 'BREW_PORT', 'BREW_GIT_COMMIT', 'BREW_OPENCODE_BASE',
         'BREW_SUMMARY_MODEL', 'BREW_VISION_MODEL', 'BREW_RETENTION_DAYS',
-        'BREW_XHS_MIN_INTERVAL', 'BREW_SEARCH_PROVIDER'
+        'BREW_XHS_MIN_INTERVAL', 'BREW_SEARCH_PROVIDER', 'BREW_ACCESS_MODE'
     )
     foreach ($key in $Values.Keys) {
         if ($key -in @('BREW_SEARCH_API_KEY', 'BREW_BUSINESS_TOKEN') -and
@@ -888,6 +910,58 @@ else {
     $SettingsPath = Resolve-FullPath $SettingsPath
 }
 
+$existingSettings = Read-EnvFile -Path $SettingsPath
+if (-not $PSBoundParameters.ContainsKey('BindAddress') -and $existingSettings.Contains('BREW_HOST')) {
+    $BindAddress = $existingSettings['BREW_HOST']
+}
+if (-not $PSBoundParameters.ContainsKey('Port') -and $existingSettings.Contains('BREW_PORT')) {
+    $Port = [int]$existingSettings['BREW_PORT']
+}
+if ($PSBoundParameters.ContainsKey('AccessMode')) {
+    $existingSettings['BREW_ACCESS_MODE'] = $AccessMode
+}
+elseif (-not $existingSettings.Contains('BREW_ACCESS_MODE')) {
+    $existingSettings['BREW_ACCESS_MODE'] = 'token'
+}
+
+$AccessMode = $existingSettings['BREW_ACCESS_MODE']
+if ($AccessMode -cnotin @('token', 'local', 'trusted_network')) {
+    throw 'Invalid BREW_ACCESS_MODE.'
+}
+if ($Port -lt 1 -or $Port -gt 65535) {
+    throw 'Invalid BREW_PORT.'
+}
+if ($BindAddress -ne 'localhost' -or $AccessMode -eq 'local') {
+    $bindIp = ConvertTo-DirectIp $BindAddress 'BREW_HOST'
+    if ($AccessMode -eq 'local' -and -not [Net.IPAddress]::IsLoopback($bindIp)) {
+        throw 'BREW_HOST must be loopback for local access.'
+    }
+    $BindAddress = $bindIp.ToString()
+}
+if ($existingSettings.Contains('BREW_BUSINESS_TOKEN')) {
+    $biz = $existingSettings['BREW_BUSINESS_TOKEN']
+    if ($biz -cnotmatch '^[!-~]+\z' -or $biz -ceq ([string]$existingSettings['BREW_API_TOKEN']).Trim()) {
+        throw 'Invalid BREW_BUSINESS_TOKEN.'
+    }
+}
+
+if ($PSBoundParameters.ContainsKey('TrustedIp')) {
+    if ($AccessMode -ne 'trusted_network') {
+        throw 'Only trusted_network accepts -TrustedIp.'
+    }
+    $existingSettings['BREW_TRUSTED_IP'] = $TrustedIp
+}
+if ($AccessMode -eq 'trusted_network') {
+    $peer = ConvertTo-DirectIp $existingSettings['BREW_TRUSTED_IP'] 'BREW_TRUSTED_IP'
+    $bytes = $peer.GetAddressBytes()
+    if ([Net.IPAddress]::IsLoopback($peer) -or
+        $peer.ToString() -in @('::', '0.0.0.0') -or
+        $peer.IsIPv6LinkLocal -or $peer.IsIPv6Multicast -or
+        ($bytes.Length -eq 4 -and ($bytes[0] -ge 224 -or ($bytes[0] -eq 169 -and $bytes[1] -eq 254)))) {
+        throw 'BREW_TRUSTED_IP must be one remote unicast address.'
+    }
+}
+
 $AppDirectory = Join-BrewPath $Root 'app'
 $VenvDirectory = Join-BrewPath $Root 'venv'
 $DataDirectory = Join-BrewPath $Root 'data'
@@ -901,7 +975,13 @@ $ServerArguments = "-m brew.server --host $BindAddress --port $Port"
 $appCommit = ''
 
 $healthHost = $BindAddress
-if ($BindAddress -eq '0.0.0.0' -or $BindAddress -eq '::' -or $BindAddress -eq '*' -or $BindAddress -eq '[::]') {
+if ($BindAddress -eq '::') {
+    $healthHost = '[::1]'
+}
+elseif ($BindAddress.Contains(':')) {
+    $healthHost = "[$BindAddress]"
+}
+elseif ($BindAddress -eq '0.0.0.0') {
     $healthHost = '127.0.0.1'
 }
 $healthUrl = "http://${healthHost}:$Port/v1/health"
@@ -1066,7 +1146,6 @@ else {
 # ---------------------------------------------------------------------------
 
 Write-Step 'Preparing machine settings and the Bearer token'
-$existingSettings = Read-EnvFile -Path $SettingsPath
 $settings = [ordered]@{}
 foreach ($key in $existingSettings.Keys) {
     $settings[$key] = $existingSettings[$key]

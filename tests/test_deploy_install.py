@@ -99,6 +99,7 @@ def test_dry_run_prints_plan_and_creates_nothing(tmp_path: Path) -> None:
     output = _combined_output(result)
     assert result.returncode == 0, output
     assert "DRY RUN" in output
+    assert "BREW_ACCESS_MODE=token" in output
     assert "Service:   Brew" in output
     assert "Port:      17498" in output
     assert "Port check:" in output
@@ -459,3 +460,55 @@ def test_upgrade_keeps_explicitly_disabled_models(tmp_path: Path) -> None:
     assert "BREW_SUMMARY_MODEL=" in lines
     assert "BREW_VISION_MODEL=" in lines
     assert not root.exists()
+
+
+@requires_windows
+@pytest.mark.parametrize("args,mode", [([], "local"), (["-AccessMode", "token"], "token")])
+def test_upgrade_preserves_binding(tmp_path, args, mode):
+    cfg = tmp_path / "settings.example"
+    data = (
+        "BREW_HOST=::1\nBREW_PORT=18011\nBREW_ACCESS_MODE=local\n"
+        "BREW_BUSINESS_TOKEN=sample-private\nBREW_SUMMARY_MODEL=\n"
+    )
+    cfg.write_text(data)
+    result = _run_dry_run("-Root", str(tmp_path / "root"), "-SettingsPath", str(cfg), *args)
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert f"BREW_ACCESS_MODE={mode}" in output
+    assert "http://[::1]:18011/v1/health" in output
+    assert "sample-private" not in output
+    assert cfg.read_text() == data
+
+
+@requires_windows
+@pytest.mark.parametrize("invalid", [
+    "BREW_ACCESS_MODE=local",
+    "BREW_ACCESS_MODE=unsafe",
+    "BREW_BUSINESS_TOKEN=",
+    "BREW_ACCESS_MODE=trusted_network",
+    *["BREW_ACCESS_MODE=trusted_network\nBREW_TRUSTED_IP=" + ip for ip in (
+        "0.0.0.0", "192.0.2.0/24", "::1", "1", "192.0.02.1", "::ffff:192.0.2.1",
+    )],
+])
+def test_reject_invalid_access_before_install(tmp_path, invalid):
+    cfg = tmp_path / "settings.example"
+    cfg.write_text(invalid)
+    result = _run_dry_run("-Root", str(tmp_path / "root"), "-SettingsPath", str(cfg))
+    assert result.returncode != 0
+    assert "BREW_" in _combined_output(result)
+    assert cfg.read_text() == invalid
+
+
+@requires_windows
+def test_explicit_trust_does_not_print_source_or_modify_settings(tmp_path):
+    cfg = tmp_path / "settings.example"
+    cfg.write_text("BREW_ACCESS_MODE=token\n")
+    result = _run_dry_run(
+        "-Root", str(tmp_path / "root"), "-SettingsPath", str(cfg),
+        "-AccessMode", "trusted_network", "-TrustedIp", "192.0.2.5",
+    )
+    output = _combined_output(result)
+    assert result.returncode == 0, output
+    assert "BREW_ACCESS_MODE=trusted_network" in output
+    assert "192.0.2.5" not in output
+    assert cfg.read_text() == "BREW_ACCESS_MODE=token\n"

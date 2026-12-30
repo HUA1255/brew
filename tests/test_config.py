@@ -190,3 +190,25 @@ def test_reject_ambiguous_business_token(monkeypatch, tmp_path, value):
     with pytest.raises(RuntimeError, match="BREW_BUSINESS_TOKEN") as error:
         Settings.from_env()
     assert "example-full" not in str(error.value)
+
+
+@pytest.mark.parametrize("mode,host,peer", [
+    ("", "127.0.0.1", None),
+    ("auto", "127.0.0.1", None),
+    ("local", "0.0.0.0", None),
+    ("local", "::", None),
+    *[("trusted_network", "0.0.0.0", ip) for ip in (
+        None, "", "example.org", "*", "192.0.2.0/24", "::", "0.0.0.0",
+        "ff02::1", "255.255.255.255", "::ffff:0.0.0.0", "2001:db8::1%3",
+    )],
+])
+def test_invalid_access_policy_stops_startup(monkeypatch, tmp_path, mode, host, peer):
+    _clear_brew_env(monkeypatch)
+    monkeypatch.setenv("BREW_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("BREW_API_TOKEN", "example")
+    monkeypatch.setenv("BREW_HOST", host)
+    monkeypatch.setenv("BREW_ACCESS_MODE", mode)
+    if peer is not None:
+        monkeypatch.setenv("BREW_TRUSTED_IP", peer)
+    with pytest.raises(RuntimeError, match="BREW_"):
+        Settings.from_env()

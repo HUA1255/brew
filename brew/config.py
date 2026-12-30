@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from dataclasses import dataclass, field
+from ipaddress import IPv4Address, IPv6Address, ip_address
 from pathlib import Path
 
 _REQUIRED = ("BREW_API_TOKEN", "BREW_DATA_DIR")
@@ -30,6 +31,20 @@ def _read_env_file(path: Path) -> dict[str, str]:
         if key:
             values[key] = value
     return values
+
+
+def _direct_ip(host: str) -> IPv4Address | IPv6Address | None:
+    try:
+        addr = ip_address(host)
+    except ValueError:
+        return None
+    if isinstance(addr, IPv6Address) and (addr.scope_id or addr.ipv4_mapped):
+        return None
+    if isinstance(addr, IPv4Address) and addr.is_reserved:
+        return None
+    if addr.is_unspecified or addr.is_multicast or addr.is_link_local:
+        return None
+    return addr
 
 
 @dataclass(frozen=True)
@@ -61,8 +76,20 @@ class Settings:
     search_provider: str = "tavily"
     search_api_key: str = field(default="", repr=False)
     business_token: str | None = field(default=None, repr=False)
+    access_mode: str = "token"
+    trusted_ip: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        if self.access_mode == "local":
+            addr = _direct_ip(self.host)
+            if not addr or not addr.is_loopback:
+                raise RuntimeError("BREW_HOST must be loopback for local access")
+        elif self.access_mode == "trusted_network":
+            peer = _direct_ip(self.trusted_ip or "")
+            if not peer or peer.is_loopback:
+                raise RuntimeError("BREW_TRUSTED_IP must be one remote IP address")
+        elif self.access_mode != "token":
+            raise RuntimeError("Unknown BREW_ACCESS_MODE")
         if not self.api_token.strip():
             raise RuntimeError("BREW_API_TOKEN must not be blank")
         token = self.business_token
@@ -71,6 +98,16 @@ class Settings:
             or " " in token or token == self.api_token.strip()
         ):
             raise RuntimeError("BREW_BUSINESS_TOKEN must be a distinct, nonempty Bearer token")
+
+    def allows_source(self, client: tuple[str, int] | None) -> bool:
+        if self.access_mode == "token" or not client or not isinstance(client[0], str):
+            return False
+        addr = _direct_ip(client[0])
+        if addr is None:
+            return False
+        if self.access_mode == "local":
+            return addr.is_loopback
+        return addr == _direct_ip(self.trusted_ip or "")
 
     @property
     def summary_configured(self) -> bool:
@@ -85,7 +122,7 @@ class Settings:
         return self.search_provider == "tavily" and bool(self.search_api_key.strip())
 
     @classmethod
-    def from_env(cls) -> "Settings":
+    def from_env(cls, *, host: str | None = None) -> "Settings":
         values: dict[str, str] = {}
         settings_file = os.environ.get("BREW_SETTINGS_FILE")
         if settings_file:
@@ -118,6 +155,8 @@ class Settings:
         return cls(
             api_token=get("BREW_API_TOKEN") or "",
             business_token=get("BREW_BUSINESS_TOKEN"),
+            access_mode=get("BREW_ACCESS_MODE", "token") or "",
+            trusted_ip=get("BREW_TRUSTED_IP"),
             data_dir=data_dir,
             secrets_dir=secrets_dir,
             db_path=db_path,
@@ -130,7 +169,7 @@ class Settings:
             retention_days=int(get("BREW_RETENTION_DAYS") or "30"),
             xhs_min_interval=float(get("BREW_XHS_MIN_INTERVAL") or "6.0"),
             retention_interval=float(get("BREW_RETENTION_INTERVAL") or "3600"),
-            host=get("BREW_HOST") or "0.0.0.0",
+            host=host if host is not None else get("BREW_HOST") or "0.0.0.0",
             port=int(get("BREW_PORT") or "17498"),
             commit=commit or None,
             log_dir=log_dir,

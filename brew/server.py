@@ -17,12 +17,14 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--port", type=int, default=None, help="port (default: BREW_PORT)")
     args = parser.parse_args(argv)
 
-    settings = Settings.from_env()
+    settings = Settings.from_env(host=args.host)
     setup_logging(settings.log_dir or (settings.data_dir.parent / "logs"))
     app = create_app(settings)
     uvicorn.run(
         app,
-        host=args.host if args.host is not None else settings.host,
+        host=settings.host,
+        # Authorization depends on the direct peer, even with FORWARDED_ALLOW_IPS set.
+        proxy_headers=False,
         port=args.port if args.port is not None else settings.port,
         log_config=None,
         # Uvicorn includes the raw query even when auth rejects the request.

@@ -32,7 +32,7 @@
 | 🧺 **多份材料一起摘** | 转写稿、正文、图上文字可以一起提交，图文加视频的混合笔记只出一份摘要 |
 | 🔌 **一套任务接口** | 统一的 `/v1/jobs`，用 `kind` 区分能力；提交、轮询、取结果、取消、重试的写法和 [BeeBox](https://github.com/HUA1255/beebox) 一样 |
 | 💪 **重启不丢任务** | 任务落在 SQLite 里，服务重启后排队和运行中的任务自动重新执行 |
-| 🔒 **凭证只写不读** | 所有接口都要 Bearer token；模型 key 和小红书 cookie 不出现在任何响应、日志和错误里 |
+| 🔒 **凭证只写不读** | 默认所有接口都要 Bearer token；模型 key 和小红书 cookie 不出现在任何响应、日志和错误里 |
 | 🛠️ **省心的运维** | 作为 Windows 服务运行，开机自启、崩溃 5 秒后自动重启；一个脚本完成首次安装和升级，先 `-DryRun` 看计划 |
 
 ## 实测表现
@@ -282,7 +282,7 @@ Brew 是从网关 home 里拆出来的。原来 home 既做编排，又背着抓
 
 ### 安全与数据
 
-- **所有接口都要 Bearer token**，包括 `/v1/health`；不接受放在 URL 参数里的 token，避免它出现在日志里。
+- **默认所有接口都要 Bearer token**，包括 `/v1/health`；不接受放在 URL 参数里的 token，避免它出现在日志里。
 - `/docs`、`/redoc`、`/openapi.json` 默认关闭，契约以仓库里的 `openapi.json` 快照为准。
 - 服务安装后，模型 key、搜索 key 和 token 放在 `secrets\settings.env`，小红书 cookie 放在 `secrets\xiaohongshu-cookies.txt`。只有 SYSTEM 和 Administrators 能读 `secrets` 目录。
 - 联网写作时，Tavily 收到检索词，文本模型收到提示词、旧标题和网页摘录。请避开敏感信息。

@@ -133,6 +133,18 @@ docs/           API reference, issue and label conventions for agents
 openapi.json    API contract snapshot
 ```
 
+## Known limitations
+
+- **Platforms**: single Xiaohongshu (including rednote.com) notes, WeChat Official Account articles and X posts. Profile, collection and search links are rejected.
+- **Unofficial pages**: parsing relies on the page state embedded in Xiaohongshu's web pages, so a redesign can break it. On a login wall or verification page Brew tries one guest cookie round; if still blocked it returns `VIDEO_LOGIN_REQUIRED` and a cookie has to be uploaded manually.
+- **Video**: apart from live-photo clips, Brew returns direct links when available and leaves downloading and transcription to the caller. Only three Xiaohongshu links were sampled for lifetime, and all still worked after 1 hour 19 minutes.
+- **Essays**: source pages must be public HTML reachable by direct connection. Brew checks every redirect and returns `ESSAY_NOT_ENOUGH_SOURCES` if fewer than three distinct usable pages remain. It checks citation numbers against fetched pages. Check the claims yourself.
+- **Comments**: not fetched.
+- **Models**: only the OpenAI-compatible API of the opencode go gateway; the vision model must accept images.
+- **Queue**: a single worker runs one job at a time, with no priorities.
+- **Users**: Brew supports a full-access token and an optional restricted business token. Users share the same data. Keep Brew off the public internet.
+- **Deployment**: the service install is Windows-only; macOS and Linux can run it in the foreground for development.
+
 ## Roadmap
 
 **Near term**

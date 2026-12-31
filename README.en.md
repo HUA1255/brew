@@ -115,6 +115,8 @@ Brew works on its own. It is also part of DSH, a personal content workflow:
 - All callers share the same data. Do not expose Brew to the internet.
 - The service install is Windows-only. macOS and Linux can run Brew in the foreground.
 
+See the [design notes](docs/design.en.md#known-limitations) for the full list.
+
 ## Development
 
 Run in the foreground:

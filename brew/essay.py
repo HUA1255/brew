@@ -122,6 +122,7 @@ async def generate(
             candidates[number] = (page.url, photo)
             info = asdict(photo)
             del info["url"]
+            del info["fallback_url"]
             item["images"].append({"id": number, **info})
     avoided = {title.strip().casefold() for title in brief["avoid_titles"]}
     for _ in range(2):

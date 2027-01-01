@@ -35,7 +35,6 @@ def _choices(selection, candidates, result):
         return
     cited = {r["url"]: r["n"] for r in result["references"]}
     markers = Counter(MARKER.findall(result["markdown"]))
-    seen = set()
     for marker, count in markers.items():
         if count != 1:
             continue
@@ -48,11 +47,10 @@ def _choices(selection, candidates, result):
         if item["id"] not in candidates:
             continue
         url, photo = candidates[item["id"]]
-        if url not in cited or photo.url in seen:
+        if url not in cited:
             continue
-        seen.add(photo.url)
         label = _caption(item.get("caption")) or _caption(photo.caption) or _caption(photo.alt)
-        yield photo.url, cited[url], label or "资料配图", marker
+        yield photo, cited[url], label or "资料配图", marker
 
 
 def _layout(markdown, pictures):
@@ -89,14 +87,23 @@ async def illustrate(result, selection, candidates, transport, data_dir, job_id,
         pictures.append(Illustration(record, reference, caption, marker))
 
     choices = _choices(selection, candidates, result)
-    for attempt, (url, ref, caption, position) in enumerate(choices):
-        if attempt >= 8 or len(pictures) >= 4:
+    attempted = set()
+    for photo, ref, caption, position in choices:
+        if len(pictures) >= 4:
             break
-        try:
-            data, mime = await fetch_image(url, transport)
-            save(data, mime, ref, caption, position)
-        except Exception:
-            continue
+        for url in (photo.url, photo.fallback_url):
+            if not url or url in attempted or len(attempted) >= 8:
+                break
+            attempted.add(url)
+            try:
+                data, mime = await fetch_image(url, transport)
+            except Exception:
+                continue
+            try:
+                save(data, mime, ref, caption, position)
+            except OSError:
+                pass
+            break
 
     def build_result(saved):
         published = [p for p in pictures if p.record.id in saved]

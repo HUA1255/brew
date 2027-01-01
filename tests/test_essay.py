@@ -40,6 +40,23 @@ def test_page_images_keep_context():
     assert cover.url == "https://source.test/cover"
 
 
+@pytest.mark.parametrize("attribute", ["srcset", "data-srcset"])
+def test_srcset_prefers_largest_bounded_width(attribute):
+    markup = f"""<title>冰</title><article>海冰
+    <img width="224" height="126" src="/thumb" {attribute}="/plain,
+        /resize,fit/ice?a=2,3 2000w, /huge 2001w, /mid 960w, /density 3x">
+    <img src="/other" {attribute}="/wide 1200w">
+    <img data-src="/lazy" src="/small" {attribute}="/huge 2400w, /double 2x">
+    </article>"""
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, html=markup))
+    source, = asyncio.run(sources.fetch_sources(["https://source.test/a"], transport))
+    photo, other, lazy = source.images
+    assert photo.url == "https://source.test/resize,fit/ice?a=2,3"
+    assert (photo.width, photo.height) == (2000, 1125)
+    assert (other.url, other.width, other.height) == ("https://source.test/wide", 1200, None)
+    assert lazy.url == "https://source.test/lazy"
+
+
 def png(color="blue"):
     stream = io.BytesIO()
     Image.new("RGB", (640, 360), color).save(stream, "PNG")
@@ -231,6 +248,47 @@ def test_declined_photos_are_not_downloaded(start, settings, selection, markers)
         assert result["markdown"] == "冰[1]"
     assert len(fake.calls) == 2
     assert sorted(fake.pages) == ["/1", "/2", "/3"]
+
+
+@pytest.mark.parametrize("failure", ["http", "invalid", "all"])
+def test_srcset_fallback_shares_download_budget(start, settings, failure):
+    fake = Offline()
+    fake.replies[1] = {
+        **DRAFT, "images": [{"id": n} for n in range(1, 6)],
+        "markdown": "海冰[1]" + "".join(f"![](image:{n})" for n in range(1, 6)),
+    }
+
+    def web(req):
+        path = req.url.path
+        if path.startswith(("/big", "/thumb")):
+            fake.pages.append(path)
+            if failure == "all" or (path.startswith("/big") and failure == "http"):
+                return httpx.Response(503)
+            data = b"<svg/>" if path.startswith("/big") else png()
+            return httpx.Response(200, content=data, headers={"Content-Type": "image/png"})
+        tags = "".join(
+            f'<img width="224" height="126" src="/thumb{n}" srcset="/big{n} 1280w">'
+            for n in range(1, 6 if failure == "all" else 2)
+        )
+        # The fallback may also be offered separately as the page cover.
+        cover = '<meta property="og:image" content="/thumb1">'
+        return httpx.Response(200, html=f"<title>冰</title>{cover}<article>冰{tags}</article>")
+
+    fake.web = web
+    with fake.app(start, settings) as client:
+        job = submit(client)
+        result = client.get("/v1/jobs/" + job["id"] + "/result", headers=AUTH).json()["result"]
+        assert fake.pages[:2] == ["/big1", "/thumb1"]
+        info = fake.calls[1]["sources"][0]["images"][0]
+        assert (info["width"], info["height"]) == (1280, 720)
+        assert "/thumb" not in str(info)
+        if failure == "all":
+            assert len(fake.pages) == 8
+            assert result["images"] == result["files"] == []
+        else:
+            assert len(fake.pages) == 2
+            file, = result["files"]
+            assert client.get(file["download_url"], headers=AUTH).content == png()
 
 
 def test_failed_downloads_leave_only_text(start, settings):

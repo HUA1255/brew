@@ -30,6 +30,7 @@ class Photo:
     nearby: str
     width: int | None
     height: int | None
+    fallback_url: str | None = None
 
 
 @dataclass(frozen=True)
@@ -44,10 +45,38 @@ class Source:
     images: tuple[Photo, ...] = ()
 
 
+def _width_candidates(srcset):
+    # HTML consumes a URL up to ASCII whitespace. Only trailing commas
+    # separate descriptorless candidates; embedded commas belong to the URL.
+    space = " \t\n\f\r"
+    pos = 0
+    while pos < len(srcset):
+        if srcset[pos] in space + ",":
+            pos += 1
+            continue
+        start = pos
+        while pos < len(srcset) and srcset[pos] not in space:
+            pos += 1
+        raw = srcset[start:pos]
+        if raw.endswith(","):
+            continue
+        start = pos
+        while pos < len(srcset) and srcset[pos] != ",":
+            if srcset[pos] == "(":
+                pos = srcset.find(")", pos)
+                if pos < 0:
+                    return
+            pos += 1
+        descriptor = srcset[start:pos].strip(space)
+        match = re.fullmatch(r"0*([1-9][0-9]{0,3})w", descriptor)
+        if match and int(match[1]) <= 2000:
+            yield int(match[1]), raw
+
+
 def _photos(root, url, meta, title):
     found = {}
 
-    def add(raw, alt, caption, nearby, width, height, labels=""):
+    def photo_url(raw, alt, labels):
         if not raw or len(raw) > 4096:
             return
         try:
@@ -62,11 +91,26 @@ def _photos(root, url, meta, title):
             f"{link.path} {labels} {alt}",
         ):
             return
+        return str(link)
+
+    def add(raw, alt, caption, nearby, width, height, labels="", srcsets=()):
         w, h = [int(v) if re.fullmatch("[0-9]{1,6}", v or "") else None
                 for v in (width, height)]
         if (w is not None and w < 200) or (h is not None and h < 120):
             return
-        found.setdefault(str(link), Photo(str(link), alt[:120], caption[:160], nearby[:200], w, h))
+        original = photo_url(raw, alt, labels)
+        link = original
+        best = 0
+        for srcset in srcsets:
+            for size, candidate in _width_candidates(srcset):
+                if size > best and (resolved := photo_url(candidate, alt, labels)):
+                    best, link = size, resolved
+        if best and (w is None or best > w):
+            h = round(h * best / w) if w and h else None
+            w = best
+        if link:
+            fallback = original if link != original else None
+            found.setdefault(link, Photo(link, alt[:120], caption[:160], nearby[:200], w, h, fallback))
 
     for img in root.iter("img"):
         if len(found) >= 5:
@@ -81,7 +125,8 @@ def _photos(root, url, meta, title):
         )
         add(img.get("data-src") or img.get("data-original") or img.get("src"),
             img.get("alt", ""), block.xpath("string(.//figcaption)") or img.get("title", ""),
-            nearby, img.get("width"), img.get("height"), labels)
+            nearby, img.get("width"), img.get("height"), labels,
+            (img.get("srcset", ""), img.get("data-srcset", "")))
     add(meta.get("og:image"), meta.get("og:image:alt", ""), "", title,
         meta.get("og:image:width"), meta.get("og:image:height"))
     return tuple(found.values())

@@ -1,6 +1,7 @@
 """Fetch untrusted search results without sending credentials or trusting redirects."""
 
 import asyncio
+import io
 import ipaddress
 import re
 import socket
@@ -9,11 +10,26 @@ from datetime import UTC, datetime
 
 import httpx
 from lxml import etree, html
+from PIL import Image
+
+from brew.vision import SUPPORTED_IMAGE_TYPES
 
 MAX_BYTES = 5 * 1024 * 1024
+IMAGE_BYTES = 8 * 1024 * 1024
+IMAGE_PIXELS = 24_000_000
 MAX_REDIRECTS = 5
 PAGE_SECONDS = 20
 EXCERPT = 6000
+
+
+@dataclass(frozen=True)
+class Photo:
+    url: str
+    alt: str
+    caption: str
+    nearby: str
+    width: int | None
+    height: int | None
 
 
 @dataclass(frozen=True)
@@ -25,6 +41,50 @@ class Source:
     published_at: str | None
     accessed_at: str
     text: str
+    images: tuple[Photo, ...] = ()
+
+
+def _photos(root, url, meta, title):
+    found = {}
+
+    def add(raw, alt, caption, nearby, width, height, labels=""):
+        if not raw or len(raw) > 4096:
+            return
+        try:
+            link = url.join(raw.strip()).copy_with(fragment=None)
+        except (httpx.InvalidURL, ValueError):
+            return
+        if link.scheme not in {"http", "https"} or link.userinfo or not link.host:
+            return
+        if re.search(
+            r"(?i)(?<![a-z])(logo|icons?|avatar|favicon|banner|ads?|advertisement|"
+            r"sponsored|placeholder|decorative|emoji|pixel|sprite|tracking)(?![a-z])|头像|广告|图标|占位图|装饰图|\.svg",
+            f"{link.path} {labels} {alt}",
+        ):
+            return
+        w, h = [int(v) if re.fullmatch("[0-9]{1,6}", v or "") else None
+                for v in (width, height)]
+        if (w is not None and w < 200) or (h is not None and h < 120):
+            return
+        found.setdefault(str(link), Photo(str(link), alt[:120], caption[:160], nearby[:200], w, h))
+
+    for img in root.iter("img"):
+        if len(found) >= 5:
+            break
+        block = next(img.iterancestors("figure"), img.getparent())
+        neighbors = (block.getprevious(), block, block.getnext())
+        nearby = " ".join(" ".join(
+            n.text_content()[:300] for n in neighbors if isinstance(n, html.HtmlElement)
+        ).split())
+        labels = " ".join(
+            node.get(k, "") for node in (img, *img.iterancestors()) for k in ("class", "id")
+        )
+        add(img.get("data-src") or img.get("data-original") or img.get("src"),
+            img.get("alt", ""), block.xpath("string(.//figcaption)") or img.get("title", ""),
+            nearby, img.get("width"), img.get("height"), labels)
+    add(meta.get("og:image"), meta.get("og:image:alt", ""), "", title,
+        meta.get("og:image:width"), meta.get("og:image:height"))
+    return tuple(found.values())
 
 
 async def _public_ip(host: str, port: int) -> str:
@@ -43,7 +103,8 @@ async def _public_ip(host: str, port: int) -> str:
     return str(min(addresses, key=lambda ip: ip.version))
 
 
-async def _download(url: httpx.URL, transport) -> tuple[httpx.URL, bytes, str | None]:
+async def _download(url: httpx.URL, transport, *, image=False):
+    limit = IMAGE_BYTES if image else MAX_BYTES
     for hop in range(MAX_REDIRECTS + 1):
         if (
             url.scheme not in {"http", "https"}
@@ -81,22 +142,50 @@ async def _download(url: httpx.URL, transport) -> tuple[httpx.URL, bytes, str | 
             mime = (
                 response.headers.get("content-type", "").split(";")[0].strip().lower()
             )
-            if mime not in {"text/html", "application/xhtml+xml"}:
+            if image:
+                if mime not in SUPPORTED_IMAGE_TYPES:
+                    raise ValueError("unsupported image type")
+            elif mime not in {"text/html", "application/xhtml+xml"}:
                 raise ValueError("not HTML")
             if (
                 response.headers.get("content-encoding", "identity").lower()
                 != "identity"
             ):
                 raise ValueError("unsupported encoding")
-            if int(response.headers.get("content-length", "0")) > MAX_BYTES:
+            if int(response.headers.get("content-length", "0")) > limit:
                 raise ValueError("page too large")
             data = bytearray()
             async for chunk in response.aiter_bytes():
-                if len(data) + len(chunk) > MAX_BYTES:
+                if len(data) + len(chunk) > limit:
                     raise ValueError("page too large")
                 data.extend(chunk)
-            return url, bytes(data), response.charset_encoding
+            return url, bytes(data), mime if image else response.charset_encoding
     raise ValueError("redirect limit")
+
+
+def validate_image(data: bytes, mime: str):
+    if len(data) > IMAGE_BYTES or mime not in SUPPORTED_IMAGE_TYPES:
+        raise ValueError("unsupported image")
+    with Image.open(io.BytesIO(data), formats=["JPEG", "PNG", "WEBP", "GIF"]) as im:
+        if im.get_format_mimetype() != mime or im.width < 200 or im.height < 120:
+            raise ValueError("wrong type or too small")
+        pixels = 0
+        for frame in range(201):
+            try:
+                im.seek(frame)
+            except EOFError:
+                return
+            pixels += im.width * im.height
+            if pixels > IMAGE_PIXELS or frame == 200:
+                raise ValueError("oversized animation or image")
+            im.load()
+
+
+async def fetch_image(url: str, transport=None):
+    async with asyncio.timeout(PAGE_SECONDS):
+        _, data, mime = await _download(httpx.URL(url), transport, image=True)
+        await asyncio.to_thread(validate_image, data, mime)
+        return data, mime
 
 
 def _extract(url: httpx.URL, body: bytes, charset: str | None) -> Source:
@@ -138,6 +227,7 @@ def _extract(url: httpx.URL, body: bytes, charset: str | None) -> Source:
         candidate = " ".join(" ".join(root.itertext()).split())
         if len(candidate) > len(text):
             text = candidate
+            article = root
     if not text or not title:
         raise ValueError("missing title or body")
     return Source(
@@ -150,6 +240,7 @@ def _extract(url: httpx.URL, body: bytes, charset: str | None) -> Source:
         or None,
         accessed_at=datetime.now(UTC).isoformat(),
         text=text[:EXCERPT],
+        images=_photos(article, url, meta, title),
     )
 
 

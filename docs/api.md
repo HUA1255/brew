@@ -77,7 +77,13 @@ Brew 只提供 `/v1` HTTP 接口，默认所有接口都要带 `Authorization: B
   "result": {
     "kind": "essay",
     "title": "海冰下的世界",
-    "markdown": "海冰下也有藻类生长。[1]",
+    "markdown": "![](image:1)\n\n海冰下也有藻类生长。[1]",
+    "images": [{"file_id": "ice", "caption": "冰下藻类", "reference": 1}],
+    "files": [
+      {"id": "ice", "filename": "01.png", "content_type": "image/png",
+       "size_bytes": 24000, "sha256": null, "created_at": "2026-12-14T00:00:00+00:00",
+       "download_url": "/v1/jobs/example/files/ice/content"}
+    ],
     "references": [
       {"n": 1, "title": "冰下观测", "url": "https://example.org/ice", "site": "示例站",
        "author": null, "published_at": null, "accessed_at": "2026-12-14T00:00:00+00:00"}
@@ -86,7 +92,11 @@ Brew 只提供 `/v1` HTTP 接口，默认所有接口都要带 `Authorization: B
 }
 ```
 
-每次使用 3–5 条检索词，每条取前五个链接。搜索服务收到检索词，文本模型收到提示词、旧标题和网页摘录，请避免提交敏感信息。仅处理公网 HTTP(S) 的 HTML，最多跟随五次重定向，每跳重新核验域名解析。每页限 20 秒和 5 MiB，截取约 6000 字。跳过无法抓取的网页，按最终地址去重。至少需要三个可用网页，文章可只引用其中一部分。
+每次使用 3–5 条检索词，每条取前五个链接。搜索服务收到检索词，文本模型收到提示词、旧标题、网页摘录及候选图片的图注、替代文本、上下文和尺寸，请避免提交敏感信息。仅处理公网 HTTP(S) 网页和图片，最多跟随五次重定向，每跳重新核验域名解析。每页限 20 秒和 5 MiB，截取约 6000 字。跳过无法抓取的网页，按最终地址去重。至少需要三个可用网页，文章可只引用其中一部分。
+
+首图标记放在正文开头，配图标记独占一段。每个 `![](image:N)` 只出现一次，N 从 1 起，对应 `images` 第 N 项，最多四张。`caption` 是单行纯文字。每张图片的 `reference` 是必填正整数，对应正文实际引用的 `references.n`，调用方据此补来源。只选与正文直接相关且有助理解的参考网页图片。图片失败不影响短文，无图时 `images` 和 `files` 都为空数组，旧结果可缺省这两个字段。
+
+按 `images[].file_id` 匹配 `files` 中的 `id`，带鉴权请求 `download_url` 即可下载。支持 JPEG、PNG、WebP 和 GIF，单张上限 8 MiB。图片随任务删除，也会依照文件保留期清理。
 
 `references` 只保留正文实际引用的网页，按首次出现从 1 编号。站名缺失时用域名。程序核对抓取记录和编号，仍应打开链接核实事实与论述。任务完成后可用 `DELETE /v1/jobs/{id}` 清理。
 

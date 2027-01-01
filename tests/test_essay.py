@@ -1,12 +1,16 @@
 """Exercise the entire job with isolated search, DNS, document and model fakes."""
 
 import asyncio
+import io
 import json
+import sqlite3
+import threading
 from dataclasses import replace
 from ipaddress import IPv4Network
 
 import httpx
 import pytest
+from PIL import Image
 from helpers import AUTH, wait_terminal
 
 from brew import sources
@@ -20,6 +24,58 @@ DRAFT = {
     "references": [{"url": "https://invalid.example/"}],
 }
 PUBLIC = "93.184.216.34"
+
+
+def test_page_images_keep_context():
+    markup = """<title>冰</title><meta property="og:image" content="/cover">
+    <article><p>附近文字</p><figure><img src="ice" width="640" height="300" alt="浮冰">
+    <figcaption>海冰</figcaption></figure><img src="/small" width="32">
+    <img src="/avatar.jpg"><img src="/placeholder.png"><img class="icon" src="/other"></article>"""
+    transport = httpx.MockTransport(lambda req: httpx.Response(200, html=markup))
+    source, = asyncio.run(sources.fetch_sources(["https://source.test/a"], transport))
+    photo, cover = source.images
+    assert photo.url == "https://source.test/ice"
+    assert (photo.alt, photo.caption, photo.width, photo.height) == ("浮冰", "海冰", 640, 300)
+    assert "附近文字" in photo.nearby
+    assert cover.url == "https://source.test/cover"
+
+
+def png(color="blue"):
+    stream = io.BytesIO()
+    Image.new("RGB", (640, 360), color).save(stream, "PNG")
+    return stream.getvalue()
+
+
+def test_safe_image_download():
+    seen = []
+
+    def serve(req):
+        seen.append(req.url.path)
+        assert req.url.host == PUBLIC
+        assert "authorization" not in req.headers and "cookie" not in req.headers
+        if req.url.path == "/bounce":
+            return httpx.Response(302, headers={"Location": "http://localhost/"})
+        mime = "image/jpeg" if req.url.path == "/wrong" else "image/png"
+        data = {"/svg": b"<svg/>", "/fake": b"<html>", "/large": b"x" * 8388609}
+        return httpx.Response(200, content=data.get(req.url.path, png()), headers={"Content-Type": mime})
+
+    def fetch(path):
+        return asyncio.run(sources.fetch_image("https://source.test/" + path, httpx.MockTransport(serve)))
+
+    assert fetch("ok") == (png(), "image/png")
+    for path in ("bounce", "svg", "fake", "wrong", "large"):
+        with pytest.raises((ValueError, OSError)):
+            fetch(path)
+    assert len(seen) == 6
+
+
+def test_animated_pixel_limit(monkeypatch):
+    monkeypatch.setattr(sources, "IMAGE_PIXELS", 100000)
+    stream = io.BytesIO()
+    Image.new("RGB", (300, 200)).save(stream, "GIF", save_all=True,
+                                     append_images=[Image.new("RGB", (300, 200), "red")])
+    with pytest.raises(ValueError):
+        sources.validate_image(stream.getvalue(), "image/gif")
 
 
 @pytest.fixture(autouse=True)
@@ -116,6 +172,126 @@ def submit(client, **options):
     return wait_terminal(client, resp.json()["id"])
 
 
+def test_illustrated_essay(start, settings):
+    fake = Offline()
+    fake.replies[1] = {
+        **DRAFT, "markdown": "甲[3]\n\n![](image:1)![](image:2)![](image:3)![](image:4)\n\n乙[1]![](image:99)",
+        "images": [{"id": 2}, {"id": 1, "caption": "**海冰**[1]\nhttps://example.org"},
+                   {"id": 1}, {"id": 3, "caption": "浮冰"}, {"id": 99}, {"id": []}],
+    }
+
+    def web(req):
+        path = req.url.path
+        if path.startswith("/photo"):
+            fake.pages.append(path)
+            return httpx.Response(200, content=png("red" if path == "/photo1" else "blue"),
+                                  headers={"Content-Type": "image/png"})
+        return httpx.Response(200, html=f'<title>冰</title><article>冰<img src="/photo{path[1:]}" alt="冰"></article>')
+
+    fake.web = web
+    with fake.app(start, settings) as client:
+        job = submit(client)
+        path = "/v1/jobs/" + job["id"]
+        result = client.get(path + "/result", headers=AUTH).json()["result"]
+        assert result["markdown"] == "![](image:1)\n\n甲[1]\n\n![](image:2)\n\n乙[2]"
+        assert sorted(fake.pages) == ["/photo1", "/photo3"]
+        assert fake.calls[1]["sources"][0]["images"][0]["alt"] == "冰"
+        assert [i["reference"] for i in result["images"]] == [2, 1]
+        assert result["images"][0]["caption"] == "海冰"
+        assert client.get(path + "/files", headers=AUTH).json()["items"] == result["files"]
+        for file, photo in zip(result["files"], result["images"], strict=True):
+            assert file["id"] == photo["file_id"]
+            assert client.get(file["download_url"], headers=AUTH).content == png(
+                "red" if photo["reference"] == 2 else "blue")
+        assert client.delete(path, headers=AUTH).status_code == 204
+        assert not (settings.data_dir / "jobs" / job["id"]).exists()
+
+
+@pytest.mark.parametrize("selection,markers", [
+    ([], "![](image:1)"),
+    ([{"id": 1}], ""),
+    ([{"id": 1}], "![](image:1)![](image:1)"),
+    ([{"id": 99}], "![](image:1)"),
+    (None, "![](image:1)"),
+])
+def test_declined_photos_are_not_downloaded(start, settings, selection, markers):
+    fake = Offline()
+    fake.replies[1] = {**DRAFT, "images": selection, "markdown": markers + "冰[1]"}
+
+    def web(req):
+        fake.pages.append(req.url.path)
+        return httpx.Response(200, html='<title>冰</title><article>冰<img src="/unrelated"></article>')
+
+    fake.web = web
+    with fake.app(start, settings) as client:
+        job = submit(client)
+        assert job["status"] == "succeeded"
+        result = client.get("/v1/jobs/" + job["id"] + "/result", headers=AUTH).json()["result"]
+        assert result["images"] == result["files"] == []
+        assert result["markdown"] == "冰[1]"
+    assert len(fake.calls) == 2
+    assert sorted(fake.pages) == ["/1", "/2", "/3"]
+
+
+def test_failed_downloads_leave_only_text(start, settings):
+    fake = Offline()
+    fake.replies[1] = {
+        **DRAFT, "images": [{"id": 1}, {"id": 2}],
+        "markdown": "![](image:1)\n\n冰[1]\n\n![](image:2)\n\n![](https://example.org/raw)",
+    }
+
+    def web(req):
+        if req.url.path == "/broken":
+            return httpx.Response(503)
+        if req.url.path == "/fake":
+            return httpx.Response(200, content=b"<svg/>", headers={"Content-Type": "image/png"})
+        return httpx.Response(200, html='<title>冰</title><article>冰<img src="/broken"><img src="/fake"></article>')
+
+    fake.web = web
+    with fake.app(start, settings) as client:
+        job = submit(client)
+        assert job["status"] == "succeeded"
+        path = "/v1/jobs/" + job["id"]
+        result = client.get(path + "/result", headers=AUTH).json()["result"]
+        assert result["markdown"] == "冰[1]"
+        assert result["images"] == result["files"] == []
+        assert client.get(path + "/files", headers=AUTH).json()["total"] == 0
+        assert not (settings.data_dir / "jobs" / job["id"]).exists()
+
+
+def test_failed_file_registration_keeps_other_image(start, settings, monkeypatch):
+    from brew.store import FileStore
+
+    insert = FileStore.insert
+
+    def fail_first(connection, record):
+        if record.filename == "01.png":
+            raise sqlite3.IntegrityError("file unavailable")
+        insert(connection, record)
+
+    monkeypatch.setattr(FileStore, "insert", staticmethod(fail_first))
+    fake = Offline()
+    fake.replies[1] = {**DRAFT, "images": [{"id": 1}, {"id": 2}],
+                       "markdown": "![](image:1)![](image:2)" + DRAFT["markdown"]}
+
+    def web(req):
+        if req.url.path.startswith("/photo"):
+            return httpx.Response(200, content=png("red" if req.url.path == "/photo1" else "blue"),
+                                  headers={"Content-Type": "image/png"})
+        return httpx.Response(200, html='<title>冰</title><article>冰<img src="/photo1"><img src="/photo2"></article>')
+
+    fake.web = web
+    with fake.app(start, settings) as client:
+        job = submit(client)
+        assert job["status"] == "succeeded"
+        path = "/v1/jobs/" + job["id"]
+        result = client.get(path + "/result", headers=AUTH).json()["result"]
+        assert result["markdown"] == "![](image:1)\n\n甲[1]乙[2]丙[1]"
+        assert len(result["images"]) == len(result["files"]) == 1
+        folder = settings.data_dir / "jobs" / job["id"]
+        assert [p.name for p in folder.iterdir()] == ["02.png"]
+
+
 @pytest.mark.parametrize("guided", [False, True])
 def test_essay(start, settings, guided, caplog):
     fake = Offline()
@@ -208,6 +384,7 @@ def test_unconfigured_and_limits(start, fake_model):
     [
         (2, [PLAN], "ESSAY_NOT_ENOUGH_SOURCES"),
         (3, [PLAN, {**DRAFT, "markdown": "无有效引用[7]"}], "ESSAY_NO_CITATIONS"),
+        (3, [PLAN, {**DRAFT, "markdown": "无有效引用![2](image:1)"}], "ESSAY_NO_CITATIONS"),
         (3, [{"queries": []}], "MODEL_BAD_RESPONSE"),
         (3, [PLAN, DRAFT, DRAFT], "MODEL_BAD_RESPONSE"),
     ],
@@ -316,8 +493,42 @@ def test_retries_same_job_after_search_recovers(start, settings):
         assert job["retryable"]
         fake.status = 200
         path = "/v1/jobs/" + job["id"]
+        folder = settings.data_dir / "jobs" / job["id"]
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "stale.png").write_bytes(png())
         assert client.post(path + "/retry", headers=AUTH).status_code == 200
         assert wait_terminal(client, job["id"])["status"] == "succeeded"
+        assert not folder.exists()
+        assert client.get(path + "/files", headers=AUTH).json()["items"] == []
+
+
+def test_cancel_during_illustration_never_publishes(start, settings):
+    fake = Offline()
+    fake.replies[1] = {**DRAFT, "images": [{"id": 1}, {"id": 2}],
+                       "markdown": "![](image:1)![](image:2)" + DRAFT["markdown"]}
+    pending = threading.Event()
+    release = threading.Event()
+
+    def web(req):
+        if req.url.path == "/first":
+            return httpx.Response(200, content=png(), headers={"Content-Type": "image/png"})
+        if req.url.path == "/second":
+            pending.set()
+            release.wait(5)
+            return httpx.Response(200, content=png("red"), headers={"Content-Type": "image/png"})
+        return httpx.Response(200, html='<title>冰</title><article>冰<img src="/first"><img src="/second"></article>')
+
+    fake.web = web
+    with fake.app(start, settings) as client:
+        job = client.post("/v1/jobs", headers=AUTH, json={"kind": "essay"}).json()
+        path = "/v1/jobs/" + job["id"]
+        try:
+            assert pending.wait(5)
+            assert client.get(path + "/files", headers=AUTH).json()["total"] == 0
+            assert client.post(path + "/cancel", headers=AUTH).json()["status"] == "cancelled"
+        finally:
+            release.set()
+    assert not (settings.data_dir / "jobs" / job["id"]).exists()
 
 
 def test_only_first_five_results(start, settings):

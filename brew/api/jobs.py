@@ -222,11 +222,19 @@ class EssayReference(BaseModel):
     accessed_at: str
 
 
+class EssayImage(BaseModel):
+    file_id: str
+    caption: str
+    reference: int = Field(ge=1, description="对应正文实际引用的 references.n。")
+
+
 class EssayResult(BaseModel):
     kind: Literal["essay"]
     title: str
     markdown: str = Field(description="正文按首次引用顺序使用 [n]，不含文末参考文献。")
     references: list[EssayReference] = Field(min_length=1)
+    images: list[EssayImage] = Field(default_factory=list, max_length=4)
+    files: list[FileMetadata] = Field(default_factory=list, max_length=4)
 
 
 class EssayJobResult(BaseModel):

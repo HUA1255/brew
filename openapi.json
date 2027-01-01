@@ -354,6 +354,31 @@
         "title": "ErrorResponse",
         "type": "object"
       },
+      "EssayImage": {
+        "properties": {
+          "caption": {
+            "title": "Caption",
+            "type": "string"
+          },
+          "file_id": {
+            "title": "File Id",
+            "type": "string"
+          },
+          "reference": {
+            "description": "对应正文实际引用的 references.n。",
+            "minimum": 1.0,
+            "title": "Reference",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "file_id",
+          "caption",
+          "reference"
+        ],
+        "title": "EssayImage",
+        "type": "object"
+      },
       "EssayJobRequest": {
         "additionalProperties": false,
         "description": "检索并抓取网页后撰写带数字引用的中文短文。",
@@ -471,6 +496,22 @@
       },
       "EssayResult": {
         "properties": {
+          "files": {
+            "items": {
+              "$ref": "#/components/schemas/FileMetadata"
+            },
+            "maxItems": 4,
+            "title": "Files",
+            "type": "array"
+          },
+          "images": {
+            "items": {
+              "$ref": "#/components/schemas/EssayImage"
+            },
+            "maxItems": 4,
+            "title": "Images",
+            "type": "array"
+          },
           "kind": {
             "const": "essay",
             "title": "Kind",

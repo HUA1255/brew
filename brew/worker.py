@@ -9,7 +9,7 @@ import threading
 from pathlib import Path
 
 from brew import essay
-from brew.collect import collect_note
+from brew.collect import collect_note, reset_staging, staging_dir
 from brew.config import Settings
 from brew.destinations import require_match
 from brew.errors import ApiError
@@ -202,8 +202,17 @@ class Worker:
 
         with self._lock:
             self._current_job_id = job_id
+        staging = staging_dir(self._settings.data_dir, job_id) if job.kind == "essay" else None
+        completed = False
         try:
+            if staging is not None:
+                reset_staging(staging)
             result = asyncio.run(run(job))
+            if staging is not None:
+                records, build_result = result
+                completed = self._store.complete_with_files(job_id, records, build_result)
+            else:
+                self._store.complete(job_id, result)
         except (LLMError, ApiError) as exc:
             logger.warning(
                 "job %s failed: %s %s", job_id, exc.error_code, exc.detail
@@ -212,16 +221,16 @@ class Worker:
         except Exception as exc:
             logger.exception("job %s crashed", job_id)
             self._store.fail(job_id, f"任务执行失败：{exc}", "TASK_FAILED")
-        else:
-            self._store.complete(job_id, result)
         finally:
+            if staging is not None and not completed:
+                reset_staging(staging)
             with self._lock:
                 self._current_job_id = None
 
     def _process_essay(self, job) -> None:
         self._execute(job, initial_stage="plan", initial_progress=0.1, run=self._run_essay)
 
-    async def _run_essay(self, job) -> dict:
+    async def _run_essay(self, job) -> tuple:
         def advance(stage, progress):
             if not self._job_is_running(job.id):
                 raise ApiError(409, "任务已取消", "TASK_CANCELLED", stage)
@@ -237,6 +246,7 @@ class Worker:
         ) as client:
             return await essay.generate(
                 job.request, client, self._settings, advance,
+                job_id=job.id, clock=self._clock,
                 search_transport=self._search_transport,
                 page_transport=self._page_transport,
             )

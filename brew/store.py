@@ -145,6 +145,28 @@ class JobStore(_StoreBase):
                 (stage, progress, utc_now(), job_id),
             )
 
+    def complete_with_files(self, job_id: str, files, build_result) -> bool:
+        """Publish optional files and the result together, unless cancelled."""
+        with self._lock:
+            if self._closed:
+                return False
+            with self._conn:
+                self._conn.execute("BEGIN IMMEDIATE")
+                job = self.get(job_id)
+                if job is None or job.status != "running":
+                    return False
+                saved = set()
+                for record in files:
+                    try:
+                        FileStore.insert(self._conn, record)
+                    except sqlite3.Error:
+                        if not self._conn.in_transaction:
+                            raise
+                        Path(record.stored_path).unlink(missing_ok=True)
+                    else:
+                        saved.add(record.id)
+                return self.complete(job_id, build_result(saved))
+
     def complete(self, job_id: str, result: dict[str, Any]) -> bool:
         now = utc_now()
         with self._lock:
@@ -273,7 +295,7 @@ def _parse_timestamp(value: str) -> datetime | None:
 
 @dataclass(frozen=True)
 class FileRecord:
-    """One stored media file belonging to a collect job."""
+    """One stored media file belonging to a job."""
 
     id: str
     job_id: str
@@ -313,6 +335,16 @@ class FileRecord:
 class FileStore(_StoreBase):
     """Thread-safe persisted metadata for downloaded job files."""
 
+    @staticmethod
+    def insert(connection, record: FileRecord):
+        connection.execute(
+            """INSERT INTO files (id, job_id, filename, content_type,
+                                  size_bytes, sha256, stored_path, created_at)
+               VALUES (:id, :job_id, :filename, :content_type,
+                       :size_bytes, :sha256, :stored_path, :created_at)""",
+            vars(record),
+        )
+
     def create(
         self,
         *,
@@ -328,23 +360,10 @@ class FileStore(_StoreBase):
         with self._lock:
             if self._closed:
                 raise RuntimeError("文件存储已关闭")
-            self._conn.execute(
-                """
-                INSERT INTO files (id, job_id, filename, content_type,
-                                   size_bytes, sha256, stored_path, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    file_id,
-                    job_id,
-                    filename,
-                    content_type,
-                    size_bytes,
-                    sha256,
-                    stored_path,
-                    created_at,
-                ),
-            )
+            self.insert(self._conn, FileRecord(
+                file_id, job_id, filename, content_type, size_bytes,
+                sha256, stored_path, created_at,
+            ))
         record = self.get(job_id, file_id)
         assert record is not None
         return record
